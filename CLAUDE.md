@@ -317,3 +317,5 @@
   Gelöscht werden Schüler:innen, die vor dem 1. August angelegt wurden (Pseudonym, Link, Ergebnisse, Münzen, Farm). Klassen, Übungen, Pakete bleiben.
   Klassen „weiterführen“ (`klassen.weiter_im_jahr`): dort bleiben Pseudonyme, Links, Münzen und Farm, nur die Lernergebnisse von vor dem 1. August gehen.
   `DATENSCHUTZ.md` neu für Wortsalat; Teil B steht gleich in der Hilfe („Für Eltern und Schüler:innen“). Datum testen: `?heute=2027-08-05` (nur `npm run dev`).
+- 2026-11-28 (Jazz): **Verkäufe kommen wieder aufs Konto.** `kontostand()` = alle `muenz_ereignisse` minus `besitz.preis` (Migration
+  `kontostand_verkauf`); `verdient()` zählt Verkäufe weiterhin nicht und gilt nur fürs Freischalten im Shop (M1/M9 vom 18.11.).
