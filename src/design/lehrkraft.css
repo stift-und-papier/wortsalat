@@ -15,7 +15,8 @@
 
 .lk-knopf {
   display: inline-flex; align-items: center; justify-content: center;
-  min-height: 44px; padding: var(--space-xs) var(--space-md);
+  box-sizing: border-box; /* Links und summary wie echte Knöpfe: 48 px hoch inkl. Rand und Innenabstand */
+  min-height: 48px; padding: var(--space-xs) var(--space-md);
   border-radius: var(--radius-lk);
   border: 1px solid var(--color-lk-linie);
   background: var(--color-lk-papier);
@@ -39,8 +40,9 @@
 .lk-feld:hover { border-color: var(--color-lk-leise); }
 
 .lk-tabelle { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.lk-tabelle th { text-align: left; font-weight: 800; font-size: var(--text-klein); color: var(--color-lk-leise); padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--color-lk-linie); }
-.lk-tabelle td { padding: var(--space-sm); border-bottom: 1px solid var(--color-lk-linie); }
+.lk-tabelle th { text-align: left; font-weight: 800; font-size: var(--text-klein); color: var(--color-lk-leise); padding: var(--space-xs); border-bottom: 1px solid var(--color-lk-linie); }
+.lk-tabelle td { padding: var(--space-sm) var(--space-xs); border-bottom: 1px solid var(--color-lk-linie); } /* schmal seitlich: Tabellen passen aufs iPad neben die Menüleiste */
+.lk-tabelle .lk-knopf { padding-inline: var(--space-sm); }
 
 /* ---------- Rahmen: Seitenleiste links, ab 900 px Breite und weniger als Leiste unten ---------- */
 .lk-rahmen { min-height: 100vh; display: grid; grid-template-columns: 15rem minmax(0, 1fr); }
@@ -63,6 +65,8 @@
 .lk-nav__fuss { margin-top: auto; display: grid; gap: var(--space-sm); }
 .lehrkraft .lk-nav__email { margin: 0; overflow-wrap: anywhere; color: var(--color-lk-leiste-leise); }
 .lk-inhalt { padding: var(--space-xl) var(--space-lg); min-width: 0; }
+/* iPad quer (1024 px): weniger Außenrand, damit Tabellen neben der Menüleiste ganz passen */
+@media (max-width: 1100px) { .lk-inhalt { padding-inline: var(--space-md); } }
 .lk-karte {
   max-width: 64rem; box-sizing: border-box;
   display: grid; gap: var(--space-md);
@@ -379,3 +383,12 @@ button.lk-eintrag { width: 100%; background: none; font: inherit; text-align: le
 .lk-feldgruppe { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-2xs); }
 .lk-feldgruppe legend { font-weight: 800; padding: 0; }
 .lk-ganz > label { display: grid; gap: var(--space-2xs); font-weight: 800; }
+
+/* „⋯ Mehr“ in Tabellenzeilen: seltene Aktionen klappen in der Zeile unter dem Knopf auf (nicht schwebend: .lk-rollen würde abschneiden) */
+.lk-mehr > summary { list-style: none; cursor: pointer; white-space: nowrap; }
+.lk-mehr > summary::-webkit-details-marker { display: none; }
+.lk-mehr[open] > summary { background: var(--color-lk-papier-2); }
+.lk-mehr__liste {
+  display: grid; gap: var(--space-2xs); margin-top: var(--space-2xs);
+}
+.lk-mehr__liste .lk-knopf { padding-inline: var(--space-xs); } /* schmaler, damit das offene Menü nicht seitlich überläuft */

@@ -74,6 +74,9 @@ export function ListenFilter({ filter, onChange, verwendet, treffer, gesamt, suc
   )
   const mehrereKc = new Set(imBereich.map((k) => k.kerncurriculum)).size > 1
   const aktiv = JSON.stringify(filter) !== JSON.stringify(LEERER_FILTER)
+  // Gesetzte Filter außer der Suche: zählen sie, und sind welche gesetzt (z. B. gemerkt), startet der Bereich offen
+  const gesetzt = Object.entries(filter).filter(([feld, wert]) => feld !== 'suche' && wert !== '').length
+  const [offen, setOffen] = useState(gesetzt > 0)
 
   return (
     <div className="lk-formular">
@@ -82,6 +85,11 @@ export function ListenFilter({ filter, onChange, verwendet, treffer, gesamt, suc
           Suchen
           <input className="lk-feld" value={filter.suche} onChange={(e) => onChange({ ...filter, suche: e.target.value })} placeholder={suchText} />
         </label>
+      </div>
+      {/* Weitere Filter eingeklappt, damit die Liste am iPad gleich sichtbar ist */}
+      <details className="lk-filter" open={offen} onToggle={(e) => setOffen(e.currentTarget.open)}>
+        <summary className="lk-aufklapp">Filter{gesetzt > 0 ? ` (${gesetzt} gesetzt)` : ''}</summary>
+      <div className="lk-zeile">
         <label>
           Schulform
           <select className="lk-feld" value={filter.schulform} onChange={(e) => onChange({ ...filter, schulform: e.target.value })}>
@@ -157,6 +165,7 @@ export function ListenFilter({ filter, onChange, verwendet, treffer, gesamt, suc
           </select>
         </label>
       </div>
+      </details>
       {aktiv && (
         <p className="lk-leise">
           {treffer} von {gesamt} angezeigt{' '}

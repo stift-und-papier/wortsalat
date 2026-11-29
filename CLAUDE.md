@@ -317,3 +317,7 @@
   Gelöscht werden Schüler:innen, die vor dem 1. August angelegt wurden (Pseudonym, Link, Ergebnisse, Münzen, Farm). Klassen, Übungen, Pakete bleiben.
   Klassen „weiterführen“ (`klassen.weiter_im_jahr`): dort bleiben Pseudonyme, Links, Münzen und Farm, nur die Lernergebnisse von vor dem 1. August gehen.
   `DATENSCHUTZ.md` neu für Wortsalat; Teil B steht gleich in der Hilfe („Für Eltern und Schüler:innen“). Datum testen: `?heute=2027-08-05` (nur `npm run dev`).
+- 2026-11-29 (Lehrkraft, nach Design-Kritik): Klassenseite einzeilig: Kopieren, Lernstand (nicht mehr grün gefüllt; grün nur „Lernstand der Klasse“),
+  Münzen, „⋯ Mehr“ (Öffnen, Zurücksetzen, Löschen; klappt in der Zeile auf). Listen-Filter: nur „Suchen“ offen, übrige unter „Filter“ (startet offen,
+  wenn welche gesetzt sind). Übungsliste zeigt die erste Kompetenz und „+ n weitere“. Lehrkraft-Knöpfe immer 48 px hoch (auch Links, `box-sizing`),
+  Tabellen schmaler gepolstert, Außenrand bis 1100 px Breite kleiner: Tabellen passen am iPad ohne seitliches Scrollen.

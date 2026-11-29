@@ -30,6 +30,9 @@ type AufgabeMitKompetenzen = Pick<Aufgabe, 'id' | 'typ' | 'titel' | 'stufe' | 'm
 /** Übung bzw. Erklärseite mit allem, was Listen und die Auswahl im Paket zeigen, filtern und sortieren */
 export type ListenAufgabe = AufgabeMitKompetenzen & {
   kompetenzIds: string[]
+  /** Kurznamen der Kompetenzen (ohne Doppelte) */
+  kompetenzNamen: string[]
+  /** dieselben als Text, zum Suchen und Sortieren */
   kompetenz: string
   kc: string
   schulformen: string[]
@@ -56,10 +59,12 @@ export function useListenAufgaben(setFehler: (text: string) => void) {
       // Schulform = Kerncurricula der Kompetenzen und Zweige der Pakete, feste Reihenfolge
       const alle = [...ks.map((k) => k.kerncurriculum), ...a.paket_aufgaben.flatMap((pa) => pa.pakete?.zweige ?? [])]
       const schulformen = ZWEIGE.filter((z) => alle.includes(z))
+      const kompetenzNamen = [...new Set(ks.map((k) => k.kurzname?.trim() || k.kompetenz))]
       return {
         ...a,
         kompetenzIds,
-        kompetenz: [...new Set(ks.map((k) => k.kurzname?.trim() || k.kompetenz))].join(', '),
+        kompetenzNamen,
+        kompetenz: kompetenzNamen.join(', '),
         kc: schulformen.join(', '),
         schulformen,
         jahrgaenge: jahrgaengeVon(ks),
@@ -163,7 +168,7 @@ Sie verschwindet aus allen Paketen, und alle Ergebnisse der Schüler:innen dazu 
                 </td>
                 {!erklaerungen && <td>{a.gemischt ? 'Gemischt' : TYP_NAMEN[a.typ]}</td>}
                 {!erklaerungen && <td><SterneText stufe={a.stufe} /></td>}
-                <td>{a.kompetenz || <span className="lk-leise">keine</span>}</td>
+                <td>{a.kompetenz ? <KompetenzKurz namen={a.kompetenzNamen} /> : <span className="lk-leise">keine</span>}</td>
                 <td>{a.kc || <span className="lk-leise">–</span>}</td>
                 <td>
                   <button type="button" className="lk-knopf lk-knopf--gefahr" onClick={() => void loeschen(a)} aria-label={`„${a.titel}“ löschen`}>
@@ -177,5 +182,15 @@ Sie verschwindet aus allen Paketen, und alle Ergebnisse der Schüler:innen dazu 
         </div>
       )}
     </>
+  )
+}
+
+/** Erste Kompetenz und „+ n weitere“, damit Tabellenzeilen kurz bleiben; alle stehen im Tooltip */
+export function KompetenzKurz({ namen }: { namen: string[] }) {
+  return (
+    <span title={namen.join(', ')}>
+      {namen[0]}
+      {namen.length > 1 && <span className="lk-leise"> + {namen.length - 1} weitere</span>}
+    </span>
   )
 }

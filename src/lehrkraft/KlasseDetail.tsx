@@ -223,7 +223,7 @@ export function KlasseDetail({ klasseId, reiter = 'schueler' }: { klasseId: stri
                   <th>Link</th>
                   <th>Ergebnisse</th>
                   <th>Münzen</th>
-                  <th><span className="lk-unsichtbar">Löschen</span></th>
+                  <th><span className="lk-unsichtbar">Weitere Aktionen</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -242,32 +242,37 @@ export function KlasseDetail({ klasseId, reiter = 'schueler' }: { klasseId: stri
                       />
                     </td>
                     <td>
-                      <div className="lk-knopfreihe">
-                        <button type="button" className="lk-knopf" onClick={() => void linkKopieren(s)}>
-                          Kopieren
-                        </button>
-                        <a className="lk-knopf" href={schuelerLink(s.token)} target="_blank" rel="noreferrer">
-                          Öffnen
-                        </a>
-                      </div>
+                      <button type="button" className="lk-knopf" onClick={() => void linkKopieren(s)}>
+                        Kopieren
+                      </button>
                     </td>
                     <td>
-                      <div className="lk-knopfreihe">
-                        <a className="lk-knopf lk-knopf--gut" href={`#/lehrkraft/schueler/${s.id}`}>
-                          Lernstand
-                        </a>
-                        <button type="button" className="lk-knopf" onClick={() => einzelnZuruecksetzen(s)}>
-                          Zurücksetzen
-                        </button>
-                      </div>
+                      {/* nicht gefüllt: Grün gefüllt ist nur „Lernstand der Klasse“ oben (eine Hauptaktion je Seite) */}
+                      <a className="lk-knopf" href={`#/lehrkraft/schueler/${s.id}`}>
+                        Lernstand
+                      </a>
                     </td>
                     <td>
                       <span className="lk-muenzen">{konto.get(s.id) ?? 0}</span>
                     </td>
                     <td>
-                      <button type="button" className="lk-knopf lk-knopf--gefahr" onClick={() => loeschen(s)}>
-                        Löschen
-                      </button>
+                      {/* Seltene Aktionen im Menü, damit jede Zeile einzeilig bleibt */}
+                      <details className="lk-mehr">
+                        <summary className="lk-knopf" aria-label={`Weitere Aktionen für ${s.pseudonym}`}>
+                          ⋯ Mehr
+                        </summary>
+                        <div className="lk-mehr__liste">
+                          <a className="lk-knopf" href={schuelerLink(s.token)} target="_blank" rel="noreferrer">
+                            Öffnen
+                          </a>
+                          <button type="button" className="lk-knopf" onClick={() => einzelnZuruecksetzen(s)}>
+                            Zurücksetzen
+                          </button>
+                          <button type="button" className="lk-knopf lk-knopf--gefahr" onClick={() => loeschen(s)}>
+                            Löschen
+                          </button>
+                        </div>
+                      </details>
                     </td>
                   </tr>
                 ))}
