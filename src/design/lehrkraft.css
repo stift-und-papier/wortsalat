@@ -166,8 +166,18 @@ textarea.lk-feld { padding: var(--space-xs) var(--space-sm); }
   .lk-nav, .lk-nicht-drucken { display: none !important; }
   .lk-rahmen { display: block; min-height: 0; }
   .lehrkraft, .lk-inhalt, .lk-karte { background: none !important; color: #000; border: 0; padding: 0; max-width: none; }
-  .lk-linkkarten { grid-template-columns: 1fr 1fr; }
-  .lk-linkkarte { border-color: #000; }
+  /* Safari kann ein Grid nicht auf mehrere Seiten verteilen (schiebt es ganz auf Seite 2 und schneidet ab):
+     beim Drucken darum Blöcke, die Karten stehen als inline-block zu zweit nebeneinander. */
+  .lk-linkkarten { display: block; orphans: 1; widows: 1; }
+  .lk-linkkarte {
+    display: inline-flex; vertical-align: top; box-sizing: border-box;
+    width: calc(50% - 3mm); margin: 0 0 3mm; border-color: #000;
+    page-break-inside: avoid; break-inside: avoid;
+  }
+  .lk-linkkarte:nth-child(odd) { margin-right: 4mm; }
+  .lk-linkkarte > div:last-child { flex: 1 1 0; min-width: 0; }
+  .lk-qr { flex: 0 0 28mm; width: 28mm; }
+  .lk-qr svg { width: 28mm; height: 28mm; }
   @page { size: A4; margin: 12mm; }
 }
 .lk-kompetenz__kopf { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-xs) var(--space-md); }
