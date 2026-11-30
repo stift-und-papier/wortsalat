@@ -130,6 +130,8 @@ export interface Aufgabe {
   id: string
   typ: AufgabenTyp
   titel: string
+  /** Ordner in der Lehrkraft-Liste (Jazz 2026-11-30), null = ohne Ordner */
+  ordner_id?: string | null
   anweisung: string
   farbig: boolean
   hinweis: string | null
@@ -214,6 +216,7 @@ export type Paket = {
   jahrgaenge: number[]
   zweige: Zweig[]
   erstellt_am: string
+  ordner_id?: string | null
 }
 
 export type Zuweisung = {

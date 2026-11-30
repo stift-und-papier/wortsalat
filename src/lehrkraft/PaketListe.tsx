@@ -7,6 +7,7 @@ import { supabase } from '../lib/supabase'
 import type { Paket } from '../lib/typen'
 import { ListenFilter, useKompetenzen } from './ListenFilter'
 import { PaketTags, TagAuswahl } from './PaketTags'
+import { Kaestchen, OrdnerKopf, useOrdner, useOffenerOrdner, Verschieben } from './Ordner'
 
 // Kompetenzen eines Pakets = die seiner Aufgaben
 type PaketMitAnzahl = Paket & {
@@ -31,7 +32,14 @@ export function PaketListe() {
   }, [])
 
   const ids = (p: PaketMitAnzahl) => [...new Set(p.paket_aufgaben.flatMap((pa) => pa.aufgaben?.aufgabe_kompetenzen.map((z) => z.kompetenz_id) ?? []))]
-  const gefiltert = pakete?.filter((p) => passt(p.titel, ids(p), filter, kompetenzen, p.zweige))
+  // Ordner (Jazz 2026-11-30): ohne Suche/Filter nur der offene Ordner bzw. alles ohne Ordner
+  const { ordner, offen, setOffen, laden, ordnerVon } = useOrdner('pakete', setFehler)
+  const [gewaehlt, setGewaehlt] = useState<string[]>([])
+  const sucht = JSON.stringify(filter) !== JSON.stringify(LEERER_FILTER)
+  const ordnerName = new Map(ordner.map((o) => [o.id, o.name]))
+  const anzahl = new Map<string | null, number>()
+  for (const p of pakete ?? []) anzahl.set(ordnerVon(p.ordner_id), (anzahl.get(ordnerVon(p.ordner_id)) ?? 0) + 1)
+  const gefiltert = pakete?.filter((p) => (sucht ? passt(p.titel, ids(p), filter, kompetenzen, p.zweige) : ordnerVon(p.ordner_id) === (offen?.id ?? null)))
   const verwendet = [...new Set((pakete ?? []).flatMap(ids))].flatMap((id) => kompetenzen.get(id) ?? [])
 
   return (
@@ -47,18 +55,49 @@ export function PaketListe() {
       {pakete && pakete.length > 0 && (
         <ListenFilter filter={filter} onChange={setFilter} verwendet={verwendet} treffer={gefiltert?.length ?? 0} gesamt={pakete.length} suchText="Paketname …" />
       )}
+      {sucht ? (
+        <p className="lk-leise">Suche und Filter gelten für alle Ordner.</p>
+      ) : (
+        <OrdnerKopf
+          liste="pakete"
+          titel="Pakete"
+          ordner={ordner}
+          offen={offen}
+          setOffen={(id) => {
+            setOffen(id)
+            setGewaehlt([])
+          }}
+          laden={laden}
+          anzahl={anzahl}
+          setFehler={setFehler}
+        />
+      )}
+      <Verschieben
+        tabelle="pakete"
+        ids={gewaehlt}
+        ordner={ordner}
+        setFehler={setFehler}
+        onFertig={(ziel) => {
+          setPakete((alt) => alt && alt.map((p) => (gewaehlt.includes(p.id) ? { ...p, ordner_id: ziel } : p)))
+          setGewaehlt([])
+        }}
+      />
       {gefiltert === undefined ? (
         <p className="lk-leise" role="status">Lädt …</p>
       ) : pakete?.length === 0 ? (
         <p>Noch keine Pakete. Legen Sie mit „Neues Paket“ das erste an.</p>
       ) : gefiltert.length === 0 ? (
-        <p>Kein Paket passt zu diesem Filter.</p>
+        <p>{sucht ? 'Kein Paket passt zu diesem Filter.' : offen ? 'Dieser Ordner ist leer. Kreuzen Sie in der Übersicht Pakete an und verschieben Sie sie hierher.' : 'Alle Pakete liegen in Ordnern.'}</p>
       ) : (
-        <ul className="lk-liste">
+        <ul className="lk-liste lk-liste--waehlbar">
           {gefiltert.map((p) => (
             <li key={p.id}>
+              <Kaestchen name={`„${p.titel}“ auswählen`} an={gewaehlt.includes(p.id)} onChange={(an) => setGewaehlt((alt) => (an ? [...alt, p.id] : alt.filter((id) => id !== p.id)))} />
               <a className="lk-eintrag" href={`#/lehrkraft/pakete/${p.id}`}>
-                <strong>{p.titel}</strong>
+                <strong>
+                  {p.titel}
+                  {sucht && ordnerVon(p.ordner_id) && <span className="lk-leise lk-ordner-name">📁 {ordnerName.get(p.ordner_id ?? '')}</span>}
+                </strong>
                 <span className="lk-leise">
                   {p.paket_aufgaben.length} Übungen ·{' '}
                   {(p.zuweisungen[0]?.count ?? 0) === 0 ? 'noch nicht zugewiesen' : `${p.zuweisungen[0].count}× zugewiesen`}
@@ -76,6 +115,7 @@ export function PaketListe() {
 // Eigene Seite: Titel und Tags festlegen; danach geht es zum Paket, wo die Aufgaben hinzukommen
 export function NeuesPaket() {
   const [titel, setTitel] = useState('')
+  const ordnerId = useOffenerOrdner('pakete') // neues Paket landet im gerade offenen Ordner
   const [tags, setTags] = useState<Pick<Paket, 'jahrgaenge' | 'zweige'>>({ jahrgaenge: [], zweige: [] })
   const [fehler, setFehler] = useState<string | null>(null)
 
@@ -91,7 +131,7 @@ export function NeuesPaket() {
         className="lk-abschnitt"
         onSubmit={async (e) => {
           e.preventDefault()
-          const { data, error } = await supabase.from('pakete').insert({ titel: titel.trim(), ...tags }).select('id').single()
+          const { data, error } = await supabase.from('pakete').insert({ titel: titel.trim(), ...tags, ordner_id: ordnerId }).select('id').single()
           if (error) setFehler(fehlerText(error))
           else gehe(`/lehrkraft/pakete/${data.id}`)
         }}

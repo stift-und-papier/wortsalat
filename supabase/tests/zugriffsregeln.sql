@@ -2351,6 +2351,65 @@ begin
     n := n + 1;
   end;
 
+  -- ---------- 27 Ordner für Übungen, Erklärungen, Pakete ----------
+  declare
+    v_ordner uuid; v_aufg uuid; v_zeit timestamptz; v_paket_b uuid;
+  begin
+    v_aufg := (select id from public.aufgaben where owner = c_lk_a limit 1);
+    -- alte Änderungszeit setzen, ohne dass Trigger sie überschreiben
+    set local session_replication_role = replica;
+    update public.aufgaben set geaendert_am = '2020-01-01' where id = v_aufg;
+    set local session_replication_role = origin;
+    insert into public.pakete (owner, titel) values (c_lk_b, 'P-27') returning id into v_paket_b;
+
+    -- 27.1 Lehrkraft A legt einen Ordner an und verschiebt: geaendert_am bleibt (Durchgänge der Kinder laufen weiter)
+    perform set_config('request.jwt.claims', json_build_object('sub', c_lk_a, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    insert into public.ordner (liste, name) values ('uebungen', 'Test-Ordner') returning id into v_ordner;
+    update public.aufgaben set ordner_id = v_ordner where id = v_aufg;
+    select geaendert_am into v_zeit from public.aufgaben where id = v_aufg;
+    if v_zeit <> '2020-01-01' or (select ordner_id from public.aufgaben where id = v_aufg) is distinct from v_ordner then
+      raise exception 'Block 27.1: Verschieben ändert geaendert_am oder klappt nicht';
+    end if;
+    update public.aufgaben set titel = titel || ' x' where id = v_aufg;
+    if (select geaendert_am from public.aufgaben where id = v_aufg) = '2020-01-01' then
+      raise exception 'Block 27.1: echte Änderung setzt geaendert_am nicht mehr';
+    end if;
+    reset role;
+    n := n + 1;
+
+    -- 27.2 Lehrkraft B sieht den Ordner nicht und kann ihn nicht benutzen
+    perform set_config('request.jwt.claims', json_build_object('sub', c_lk_b, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    if exists (select 1 from public.ordner where id = v_ordner) then
+      raise exception 'Block 27.2: Lehrkraft B sieht Ordner von A';
+    end if;
+    begin
+      update public.pakete set ordner_id = v_ordner where id = v_paket_b;
+      raise exception 'Block 27.2: Lehrkraft B kann fremden Ordner benutzen';
+    exception when foreign_key_violation then null;
+    end;
+    reset role;
+    set local role anon;
+    begin
+      perform 1 from public.ordner;
+      raise exception 'Block 27.2: anon kann ordner lesen';
+    exception when insufficient_privilege then null;
+    end;
+    reset role;
+    n := n + 1;
+
+    -- 27.3 Ordner löschen: die Übung bleibt, nur ohne Ordner
+    perform set_config('request.jwt.claims', json_build_object('sub', c_lk_a, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    delete from public.ordner where id = v_ordner;
+    reset role;
+    if not exists (select 1 from public.aufgaben where id = v_aufg and ordner_id is null) then
+      raise exception 'Block 27.3: Übung nach Löschen des Ordners weg oder noch im Ordner';
+    end if;
+    n := n + 1;
+  end;
+
   raise exception 'ALLE TESTS BESTANDEN (%)', n;
 end
 $test$;

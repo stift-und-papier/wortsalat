@@ -7,6 +7,7 @@ import { naechsteSortierung, sortiere, type Sortierung, type Spalte } from '../l
 import { supabase } from '../lib/supabase'
 import { ZWEIGE, type Aufgabe } from '../lib/typen'
 import { ListenFilter, useGemerkt, useKompetenzen } from './ListenFilter'
+import { Kaestchen, OrdnerKopf, useOrdner, Verschieben } from './Ordner'
 
 export const TYP_NAMEN: Record<Aufgabe['typ'], string> = { lueckentext: 'Lückentext', auswahl: 'Auswahl', zuordnen: 'Zuordnen', fehler: 'Fehler finden', reihenfolge: 'Reihenfolge', ueberarbeiten: 'Multiple Choice', erklaerung: 'Erklärung', diktat: 'Diktat', fallende_woerter: 'Fallende Wörter' }
 /** Formate der Übungen (ohne Erklärung) für den Filter */
@@ -20,7 +21,7 @@ const SPALTEN: { spalte: Spalte; name: string }[] = [
   { spalte: 'kc', name: 'Schulform' },
 ]
 
-type AufgabeMitKompetenzen = Pick<Aufgabe, 'id' | 'typ' | 'titel' | 'stufe' | 'monster' | 'anweisung' | 'geaendert_am'> & {
+type AufgabeMitKompetenzen = Pick<Aufgabe, 'id' | 'typ' | 'titel' | 'stufe' | 'monster' | 'anweisung' | 'geaendert_am' | 'ordner_id'> & {
   runden: unknown[] | null
   gemischt: boolean | null
   aufgabe_kompetenzen: { kompetenz_id: string }[]
@@ -47,7 +48,7 @@ export function useListenAufgaben(setFehler: (text: string) => void) {
   useEffect(() => {
     void supabase
       .from('aufgaben')
-      .select('id, typ, titel, stufe, monster, anweisung, geaendert_am, runden:loesung->runden, gemischt:loesung->gemischt, aufgabe_kompetenzen(kompetenz_id), paket_aufgaben(pakete(zweige))')
+      .select('id, typ, titel, stufe, monster, anweisung, geaendert_am, ordner_id, runden:loesung->runden, gemischt:loesung->gemischt, aufgabe_kompetenzen(kompetenz_id), paket_aufgaben(pakete(zweige))')
       .eq('archiviert', false) // Übungsumbau: alte Aufgaben sind archiviert
       .order('geaendert_am', { ascending: false })
       .then(({ data, error }) => (error ? setFehler(fehlerText(error)) : setAufgaben(data as unknown as AufgabeMitKompetenzen[])))
@@ -92,8 +93,17 @@ export function AufgabenListe({ erklaerungen = false }: { erklaerungen?: boolean
   // null = wie geladen (zuletzt geändert zuerst)
   const [sortierung, setSortierung] = useGemerkt<Sortierung>(erklaerungen ? 'sortierung-erklaerungen' : 'sortierung-uebungen', null)
   const [geloescht, setGeloescht] = useState<string[]>([])
+  // Ordner (Jazz 2026-11-30): ohne Suche/Filter zeigt die Liste nur den offenen Ordner bzw. alles ohne Ordner
+  const { ordner, offen, setOffen, laden, ordnerVon: gueltig } = useOrdner(erklaerungen ? 'erklaerungen' : 'uebungen', setFehler)
+  const [verschoben, setVerschoben] = useState<Map<string, string | null>>(new Map())
+  const [gewaehlt, setGewaehlt] = useState<string[]>([])
+  const ordnerVon = (a: ListenAufgabe) => gueltig(verschoben.has(a.id) ? verschoben.get(a.id) : a.ordner_id)
+  const sucht = JSON.stringify(filter) !== JSON.stringify(LEERER_FILTER)
+  const ordnerName = new Map(ordner.map((o) => [o.id, o.name]))
   const aufgaben = liste?.filter((a) => (a.typ === 'erklaerung') === erklaerungen && !geloescht.includes(a.id))
-  const gefiltert = aufgaben && filtere(aufgaben, filter, kompetenzen)
+  const anzahl = new Map<string | null, number>()
+  for (const a of aufgaben ?? []) anzahl.set(ordnerVon(a), (anzahl.get(ordnerVon(a)) ?? 0) + 1)
+  const gefiltert = aufgaben && (sucht ? filtere(aufgaben, filter, kompetenzen) : aufgaben.filter((a) => ordnerVon(a) === (offen?.id ?? null)))
   const sortiert = gefiltert && sortiere(gefiltert, sortierung, (typ) => TYP_NAMEN[typ])
   const ort = erklaerungen ? 'erklaerungen' : 'aufgaben'
   const spalten = erklaerungen ? SPALTEN.filter((s) => s.spalte !== 'format' && s.spalte !== 'stufe') : SPALTEN
@@ -132,17 +142,47 @@ Sie verschwindet aus allen Paketen, und alle Ergebnisse der Schüler:innen dazu 
           stufen={!erklaerungen}
         />
       )}
+      {sucht ? (
+        <p className="lk-leise">Suche und Filter gelten für alle Ordner.</p>
+      ) : (
+        <OrdnerKopf
+          liste={erklaerungen ? 'erklaerungen' : 'uebungen'}
+          titel={erklaerungen ? 'Erklärungen' : 'Übungen'}
+          ordner={ordner}
+          offen={offen}
+          setOffen={(id) => {
+            setOffen(id)
+            setGewaehlt([])
+          }}
+          laden={laden}
+          anzahl={anzahl}
+          setFehler={setFehler}
+        />
+      )}
+      <Verschieben
+        tabelle="aufgaben"
+        ids={gewaehlt}
+        ordner={ordner}
+        setFehler={setFehler}
+        onFertig={(ziel) => {
+          setVerschoben((alt) => new Map([...alt, ...gewaehlt.map((id) => [id, ziel] as const)]))
+          setGewaehlt([])
+        }}
+      />
       {gefiltert === undefined ? (
         <p>Lädt …</p>
       ) : aufgaben?.length === 0 ? (
         <p>{erklaerungen ? 'Noch keine Erklärungen.' : 'Noch keine Übungen.'}</p>
       ) : gefiltert.length === 0 ? (
-        <p>Nichts passt zu diesem Filter.</p>
+        <p>{sucht ? 'Nichts passt zu diesem Filter.' : offen ? 'Dieser Ordner ist leer. Kreuzen Sie in der Übersicht Einträge an und verschieben Sie sie hierher.' : 'Alles liegt in Ordnern.'}</p>
       ) : (
         <div className="lk-rollen">
         <table className="lk-tabelle">
           <thead>
             <tr>
+              <th>
+                <Kaestchen name="Alle auswählen" an={gefiltert.every((a) => gewaehlt.includes(a.id))} onChange={(an) => setGewaehlt(an ? gefiltert.map((a) => a.id) : [])} />
+              </th>
               {spalten.map(({ spalte, name }) => {
                 const aktiv = sortierung?.spalte === spalte
                 const richtung = aktiv ? (sortierung.absteigend ? 'descending' : 'ascending') : undefined
@@ -164,7 +204,12 @@ Sie verschwindet aus allen Paketen, und alle Ergebnisse der Schüler:innen dazu 
             {sortiert?.map((a) => (
               <tr key={a.id}>
                 <td>
+                  <Kaestchen name={`„${a.titel}“ auswählen`} an={gewaehlt.includes(a.id)} onChange={(an) => setGewaehlt((alt) => (an ? [...alt, a.id] : alt.filter((id) => id !== a.id)))} />
+                </td>
+                <td>
                   <a href={`#/lehrkraft/${ort}/${a.id}`}>{a.titel}</a>
+                  {/* beim Suchen über alle Ordner: zeigen, wo der Treffer liegt */}
+                  {sucht && ordnerVon(a) && <span className="lk-leise lk-ordner-name">📁 {ordnerName.get(ordnerVon(a) ?? '')}</span>}
                 </td>
                 {!erklaerungen && <td>{a.gemischt ? 'Gemischt' : TYP_NAMEN[a.typ]}</td>}
                 {!erklaerungen && <td><SterneText stufe={a.stufe} /></td>}

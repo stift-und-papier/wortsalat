@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { KERNCURRICULA, type Kerncurriculum } from '../lib/csv'
 import { fehlerText } from '../lib/fehler'
 import { erzeugePseudonyme, pseudonymListeLesen } from '../lib/pseudonyme'
@@ -10,7 +10,7 @@ import { KlassenAufgaben } from './KlassenAufgaben'
 
 // alt (Übungswiese), gekürzt: Klasse umbenennen, KC wählen, Pseudonyme anlegen/umbenennen/löschen, (feste Sterne-Stufe entfällt seit 2026-11-17: alle sehen alle Übungen)
 // Dazu Lernstand (Phase 7) und „Ergebnisse zurücksetzen“ (alt).
-export function KlasseDetail({ klasseId, reiter = 'schueler' }: { klasseId: string; reiter?: 'schueler' | 'aufgaben' }) {
+export function KlasseDetail({ klasseId, reiter = 'schueler' }: { klasseId: string; reiter?: 'schueler' | 'aufgaben' | 'hausaufgaben' | 'einstellungen' }) {
   const [klasse, setKlasse] = useState<Klasse | null>(null)
   const [schueler, setSchueler] = useState<Schueler[]>([])
   const [fehler, setFehler] = useState<string | null>(null)
@@ -23,6 +23,7 @@ export function KlasseDetail({ klasseId, reiter = 'schueler' }: { klasseId: stri
   const [gewaehlt, setGewaehlt] = useState<Set<string>>(new Set())
   const [geschenk, setGeschenk] = useState(20)
   const [notiz, setNotiz] = useState('')
+  const [fenster, setFenster] = useState<'muenzen' | 'hinzufuegen' | null>(null)
 
   const laden = useCallback(async () => {
     const [k, s] = await Promise.all([
@@ -105,6 +106,7 @@ export function KlasseDetail({ klasseId, reiter = 'schueler' }: { klasseId: stri
     )
     setGewaehlt(new Set())
     setNotiz('')
+    setFenster(null)
   }
 
   async function klasseLoeschen() {
@@ -130,169 +132,197 @@ export function KlasseDetail({ klasseId, reiter = 'schueler' }: { klasseId: stri
   if (!klasse) return fehler ? <p className="lk-hinweis" role="alert">{fehler}</p> : <p className="lk-leise" role="status">Lädt …</p>
   const vorhanden = schueler.map((s) => s.pseudonym)
 
-  // Klassen-Aufgaben (Jazz 2026-11-18): Reiter „Schüler:innen“ (bisheriger Inhalt) und „Aufgaben“, je mit eigener Adresse
+  // Jazz 2026-11-30: eine Reiterreihe; Seltenes (Name, KC, Zurücksetzen, Löschen) unter „Einstellungen“
+  const REITER = [
+    ['schueler', 'Schüler:innen', ''],
+    ['aufgaben', 'Aufgaben', '/aufgaben'],
+    ['hausaufgaben', 'Hausaufgaben', '/hausaufgaben'],
+    ['einstellungen', 'Einstellungen', '/einstellungen'],
+  ] as const
   const kopf = (
     <>
       <a className="lk-zurueck" href="#/lehrkraft/klassen">← Alle Klassen</a>
       <h1>Klasse {klasse.name}</h1>
       <div className="lk-reiter" role="group" aria-label="Bereich der Klasse">
-        <button type="button" className="lk-knopf" aria-pressed={reiter === 'schueler'} onClick={() => gehe(`/lehrkraft/klassen/${klasseId}`)}>
-          Schüler:innen
-        </button>
-        <button type="button" className="lk-knopf" aria-pressed={reiter === 'aufgaben'} onClick={() => gehe(`/lehrkraft/klassen/${klasseId}/aufgaben`)}>
-          Aufgaben
-        </button>
+        {REITER.map(([wert, name, pfad]) => (
+          <button key={wert} type="button" className="lk-knopf" aria-pressed={reiter === wert} onClick={() => gehe(`/lehrkraft/klassen/${klasseId}${pfad}`)}>
+            {name}
+          </button>
+        ))}
       </div>
+      {fehler && <p className="lk-hinweis" role="alert">{fehler}</p>}
+      {meldung && <p className="lk-erfolg" role="status">{meldung}</p>}
     </>
   )
-  if (reiter === 'aufgaben')
+  if (reiter === 'aufgaben' || reiter === 'hausaufgaben')
     return (
       <>
         {kopf}
-        <KlassenAufgaben klasse={klasse} schueler={schueler} />
+        <KlassenAufgaben klasse={klasse} schueler={schueler} ansicht={reiter} />
+      </>
+    )
+
+  if (reiter === 'einstellungen')
+    return (
+      <>
+        {kopf}
+        <form
+          className="lk-zeile"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void aendern(supabase.from('klassen').update({ name: klassenname.trim() }).eq('id', klasse.id), 'Name gespeichert.')
+          }}
+        >
+          <label>
+            Name der Klasse
+            <input className="lk-feld" value={klassenname} onChange={(e) => setKlassenname(e.target.value)} required maxLength={60} />
+          </label>
+          <button className="lk-knopf" disabled={klassenname.trim() === klasse.name}>Umbenennen</button>
+          <label>
+            Kerncurriculum
+            <select
+              className="lk-feld"
+              value={klasse.kerncurriculum}
+              onChange={(e) =>
+                void aendern(supabase.from('klassen').update({ kerncurriculum: e.target.value as Kerncurriculum }).eq('id', klasse.id), 'Kerncurriculum gespeichert.')
+              }
+            >
+              {KERNCURRICULA.map((k) => (
+                <option key={k}>{k}</option>
+              ))}
+            </select>
+          </label>
+          {/* Jazz 2026-11-14: Schüler:innen sehen unter „Erklärungen“ nur die Seiten ihres Jahrgangs; ohne Angabe alle */}
+          <label>
+            Jahrgang
+            <select
+              className="lk-feld"
+              value={klasse.jahrgang ?? ''}
+              onChange={(e) =>
+                void aendern(supabase.from('klassen').update({ jahrgang: e.target.value ? Number(e.target.value) : null }).eq('id', klasse.id), 'Jahrgang gespeichert.')
+              }
+            >
+              <option value="">nicht festgelegt</option>
+              {[5, 6, 7, 8, 9, 10].map((j) => (
+                <option key={j}>{j}</option>
+              ))}
+            </select>
+          </label>
+        </form>
+        <section className="lk-abschnitt">
+          <h2>Ergebnisse zurücksetzen</h2>
+          <p className="lk-leise">
+            Zum Beispiel am Schuljahresende: Löscht alle Antworten und den Lernstand der Klasse endgültig. Münzen und Farm der Kinder bleiben, Pseudonyme und Links auch.
+          </p>
+          <div>
+            <button type="button" className="lk-knopf" disabled={schueler.length === 0} onClick={klasseZuruecksetzen}>
+              Ergebnisse der Klasse „{klasse.name}“ zurücksetzen
+            </button>
+          </div>
+        </section>
+        <section className="lk-abschnitt">
+          <h2>Klasse löschen</h2>
+          <p className="lk-leise">Löscht die Klasse, alle Schüler:innen und alle Ergebnisse endgültig.</p>
+          <div>
+            <button type="button" className="lk-knopf lk-knopf--gefahr" onClick={() => void klasseLoeschen()}>
+              Klasse „{klasse.name}“ löschen
+            </button>
+          </div>
+        </section>
       </>
     )
 
   return (
     <>
       {kopf}
-      {fehler && <p className="lk-hinweis" role="alert">{fehler}</p>}
-      {meldung && <p className="lk-erfolg" role="status">{meldung}</p>}
-
-      <form
-        className="lk-zeile"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void aendern(supabase.from('klassen').update({ name: klassenname.trim() }).eq('id', klasse.id), 'Name gespeichert.')
-        }}
-      >
-        <label>
-          Name der Klasse
-          <input className="lk-feld" value={klassenname} onChange={(e) => setKlassenname(e.target.value)} required maxLength={60} />
-        </label>
-        <button className="lk-knopf" disabled={klassenname.trim() === klasse.name}>Umbenennen</button>
-        <label>
-          Kerncurriculum
-          <select
-            className="lk-feld"
-            value={klasse.kerncurriculum}
-            onChange={(e) =>
-              void aendern(supabase.from('klassen').update({ kerncurriculum: e.target.value as Kerncurriculum }).eq('id', klasse.id), 'Kerncurriculum gespeichert.')
-            }
-          >
-            {KERNCURRICULA.map((k) => (
-              <option key={k}>{k}</option>
-            ))}
-          </select>
-        </label>
-        {/* Jazz 2026-11-14: Schüler:innen sehen unter „Erklärungen“ nur die Seiten ihres Jahrgangs; ohne Angabe alle */}
-        <label>
-          Jahrgang
-          <select
-            className="lk-feld"
-            value={klasse.jahrgang ?? ''}
-            onChange={(e) =>
-              void aendern(supabase.from('klassen').update({ jahrgang: e.target.value ? Number(e.target.value) : null }).eq('id', klasse.id), 'Jahrgang gespeichert.')
-            }
-          >
-            <option value="">nicht festgelegt</option>
-            {[5, 6, 7, 8, 9, 10].map((j) => (
-              <option key={j}>{j}</option>
-            ))}
-          </select>
-        </label>
-      </form>
-
-      {schueler.length === 0 ? (
-        <p>Noch keine Schüler:innen in dieser Klasse. Legen Sie unten welche an.</p>
-      ) : (
-        <>
-          <div className="lk-zeile">
+      {/* Aktionsleiste: alles Häufige oben, Münzen und Hinzufügen öffnen ein Fenster */}
+      <div className="lk-knopfreihe">
+        {schueler.length > 0 && (
+          <>
             <a className="lk-knopf lk-knopf--haupt" href={`#/lehrkraft/klassen/${klasse.id}/links`}>
               Linkliste mit QR-Codes
             </a>
             <a className="lk-knopf lk-knopf--gut" href={`#/lehrkraft/klassen/${klasse.id}/lernstand`}>
               Lernstand der Klasse
             </a>
-          </div>
-          <div className="lk-rollen">
-            <table className="lk-tabelle">
-              <thead>
-                <tr>
-                  <th>Pseudonym</th>
-                  <th>Link</th>
-                  <th>Ergebnisse</th>
-                  <th>Münzen</th>
-                  <th><span className="lk-unsichtbar">Weitere Aktionen</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {schueler.map((s) => (
-                  <tr key={s.id}>
-                    <td>
-                      {/* Ändern und mit Enter oder Antippen außerhalb speichern; key setzt das Feld nach dem Laden zurück */}
-                      <input
-                        key={s.pseudonym}
-                        className="lk-feld lk-feld--schmal"
-                        aria-label={`Pseudonym ${s.pseudonym} ändern`}
-                        defaultValue={s.pseudonym}
-                        maxLength={40}
-                        onBlur={(e) => umbenennen(s, e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-                      />
-                    </td>
-                    <td>
-                      <button type="button" className="lk-knopf" onClick={() => void linkKopieren(s)}>
-                        Kopieren
-                      </button>
-                    </td>
-                    <td>
-                      {/* nicht gefüllt: Grün gefüllt ist nur „Lernstand der Klasse“ oben (eine Hauptaktion je Seite) */}
-                      <a className="lk-knopf" href={`#/lehrkraft/schueler/${s.id}`}>
-                        Lernstand
-                      </a>
-                    </td>
-                    <td>
-                      <span className="lk-muenzen">{konto.get(s.id) ?? 0}</span>
-                    </td>
-                    <td>
-                      {/* Seltene Aktionen im Menü, damit jede Zeile einzeilig bleibt */}
-                      <details className="lk-mehr">
-                        <summary className="lk-knopf" aria-label={`Weitere Aktionen für ${s.pseudonym}`}>
-                          ⋯ Mehr
-                        </summary>
-                        <div className="lk-mehr__liste">
-                          <a className="lk-knopf" href={schuelerLink(s.token)} target="_blank" rel="noreferrer">
-                            Öffnen
-                          </a>
-                          <button type="button" className="lk-knopf" onClick={() => einzelnZuruecksetzen(s)}>
-                            Zurücksetzen
-                          </button>
-                          <button type="button" className="lk-knopf lk-knopf--gefahr" onClick={() => loeschen(s)}>
-                            Löschen
-                          </button>
-                        </div>
-                      </details>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="lk-leise">
-            Pseudonym antippen, ändern und mit Enter speichern.
-          </p>
-        </>
-      )}
+            <button type="button" className="lk-knopf" onClick={() => setFenster('muenzen')}>
+              Münzen vergeben
+            </button>
+          </>
+        )}
+        <button type="button" className="lk-knopf" onClick={() => setFenster('hinzufuegen')}>
+          + Schüler:innen
+        </button>
+      </div>
 
-      {schueler.length > 0 && (
-        <section className="lk-abschnitt">
-          <h2>Münzen vergeben</h2>
+      {schueler.length === 0 ? (
+        <p>Noch keine Schüler:innen in dieser Klasse. Legen Sie mit „+ Schüler:innen“ welche an.</p>
+      ) : (
+        <div className="lk-rollen">
+          <table className="lk-tabelle lk-tabelle--dicht">
+            <thead>
+              <tr>
+                <th>Pseudonym</th>
+                <th>Link</th>
+                <th>Münzen</th>
+                <th><span className="lk-unsichtbar">Weitere Aktionen</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {schueler.map((s) => (
+                <tr key={s.id}>
+                  <td>
+                    {/* Pseudonym antippen = Lernstand der Person (spart eine Knopfspalte) */}
+                    <a href={`#/lehrkraft/schueler/${s.id}`} aria-label={`Lernstand von ${s.pseudonym}`}>
+                      {s.pseudonym}
+                    </a>
+                  </td>
+                  <td>
+                    <button type="button" className="lk-knopf" onClick={() => void linkKopieren(s)}>
+                      Kopieren
+                    </button>
+                  </td>
+                  <td>
+                    <span className="lk-muenzen">{konto.get(s.id) ?? 0}</span>
+                  </td>
+                  <td>
+                    {/* Seltene Aktionen im Menü, damit jede Zeile einzeilig bleibt */}
+                    <details className="lk-mehr">
+                      <summary className="lk-knopf" aria-label={`Weitere Aktionen für ${s.pseudonym}`}>
+                        ⋯ Mehr
+                      </summary>
+                      <div className="lk-mehr__liste">
+                        <a className="lk-knopf" href={schuelerLink(s.token)} target="_blank" rel="noreferrer">
+                          Öffnen
+                        </a>
+                        <button type="button" className="lk-knopf" onClick={() => umbenennen(s, window.prompt(`Neues Pseudonym für ${s.pseudonym}:`, s.pseudonym) ?? '')}>
+                          Umbenennen
+                        </button>
+                        <button type="button" className="lk-knopf" onClick={() => einzelnZuruecksetzen(s)}>
+                          Zurücksetzen
+                        </button>
+                        <button type="button" className="lk-knopf lk-knopf--gefahr" onClick={() => loeschen(s)}>
+                          Löschen
+                        </button>
+                      </div>
+                    </details>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {schueler.length > 0 && <p className="lk-leise">Pseudonym antippen: Lernstand ansehen. Umbenennen unter „⋯ Mehr“.</p>}
+
+      {schueler.length > 0 && <FreigebenKlasse schueler={schueler} />}
+
+      {fenster === 'muenzen' && (
+        <Fenster titel="Münzen vergeben" onSchliessen={() => setFenster(null)}>
           <p className="lk-leise">
-            Zum Beispiel für gute Mitarbeit. Tippen Sie an, wer Münzen bekommt. Die Nachricht erscheint beim nächsten Öffnen der App
-            zusammen mit den Münzen.
+            Zum Beispiel für gute Mitarbeit. Tippen Sie an, wer Münzen bekommt. Die Nachricht erscheint beim nächsten Öffnen der App zusammen mit den Münzen.
           </p>
-          <div className="lk-auswahl" role="group" aria-label="Wer bekommt Münzen?">
+          <div className="lk-chips lk-chips--raster" role="group" aria-label="Wer bekommt Münzen?">
             {schueler.map((x) => (
               <button
                 key={x.id}
@@ -333,78 +363,79 @@ export function KlasseDetail({ klasseId, reiter = 'schueler' }: { klasseId: stri
               An alle geben
             </button>
           </form>
-        </section>
+        </Fenster>
       )}
 
-      {schueler.length > 0 && <FreigebenKlasse schueler={schueler} />}
-
-      <section className="lk-abschnitt">
-        <h2>Schüler:innen hinzufügen</h2>
-        <p className="lk-leise">Bitte nur Pseudonyme, keine echten Namen. Wer welches Pseudonym hat, notieren Sie außerhalb der App.</p>
-        <div className="lk-reiter" role="group" aria-label="Art der Pseudonyme">
-          <button type="button" className="lk-knopf" aria-pressed={modus === 'automatisch'} onClick={() => setModus('automatisch')}>
-            Automatisch erzeugen
-          </button>
-          <button type="button" className="lk-knopf" aria-pressed={modus === 'liste'} onClick={() => setModus('liste')}>
-            Eigene Liste
-          </button>
-        </div>
-        {modus === 'automatisch' ? (
-          <form
-            className="lk-zeile"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void hinzufuegen(erzeugePseudonyme(anzahl, vorhanden))
-            }}
-          >
-            <label>
-              Anzahl
-              <input className="lk-feld lk-feld--zahl" type="number" min={1} max={40} value={anzahl} onChange={(e) => setAnzahl(Number(e.target.value))} required />
-            </label>
-            <button className="lk-knopf lk-knopf--haupt">Pseudonyme erzeugen (z. B. Fuchs-07)</button>
-          </form>
-        ) : (
-          <form
-            className="lk-formular"
-            onSubmit={(e) => {
-              e.preventDefault()
-              const { neu, doppelt } = pseudonymListeLesen(liste, vorhanden)
-              void hinzufuegen(neu, doppelt)
-              setListe('')
-            }}
-          >
-            <label>
-              Ein Pseudonym pro Zeile
-              <textarea className="lk-feld" rows={6} value={liste} onChange={(e) => setListe(e.target.value)} placeholder={'Komet-1\nKomet-2\nKomet-3'} required />
-            </label>
-            <div>
-              <button className="lk-knopf lk-knopf--haupt">Hinzufügen</button>
-            </div>
-          </form>
-        )}
-      </section>
-
-      <section className="lk-abschnitt">
-        <h2>Ergebnisse zurücksetzen</h2>
-        <p className="lk-leise">
-          Zum Beispiel am Schuljahresende: Löscht alle Antworten und den Lernstand der Klasse endgültig. Münzen und Farm der Kinder bleiben, Pseudonyme und Links auch.
-        </p>
-        <div>
-          <button type="button" className="lk-knopf" disabled={schueler.length === 0} onClick={klasseZuruecksetzen}>
-            Ergebnisse der Klasse „{klasse.name}“ zurücksetzen
-          </button>
-        </div>
-      </section>
-
-      <section className="lk-abschnitt">
-        <h2>Klasse löschen</h2>
-        <p className="lk-leise">Löscht die Klasse, alle Schüler:innen und alle Ergebnisse endgültig.</p>
-        <div>
-          <button type="button" className="lk-knopf lk-knopf--gefahr" onClick={() => void klasseLoeschen()}>
-            Klasse „{klasse.name}“ löschen
-          </button>
-        </div>
-      </section>
+      {fenster === 'hinzufuegen' && (
+        <Fenster titel="Schüler:innen hinzufügen" onSchliessen={() => setFenster(null)}>
+          <p className="lk-leise">Bitte nur Pseudonyme, keine echten Namen. Wer welches Pseudonym hat, notieren Sie außerhalb der App.</p>
+          <div className="lk-reiter" role="group" aria-label="Art der Pseudonyme">
+            <button type="button" className="lk-knopf" aria-pressed={modus === 'automatisch'} onClick={() => setModus('automatisch')}>
+              Automatisch erzeugen
+            </button>
+            <button type="button" className="lk-knopf" aria-pressed={modus === 'liste'} onClick={() => setModus('liste')}>
+              Eigene Liste
+            </button>
+          </div>
+          {modus === 'automatisch' ? (
+            <form
+              className="lk-zeile"
+              onSubmit={(e) => {
+                e.preventDefault()
+                setFenster(null)
+                void hinzufuegen(erzeugePseudonyme(anzahl, vorhanden))
+              }}
+            >
+              <label>
+                Anzahl
+                <input className="lk-feld lk-feld--zahl" type="number" min={1} max={40} value={anzahl} onChange={(e) => setAnzahl(Number(e.target.value))} required />
+              </label>
+              <button className="lk-knopf lk-knopf--haupt">Pseudonyme erzeugen (z. B. Fuchs-07)</button>
+            </form>
+          ) : (
+            <form
+              className="lk-formular"
+              onSubmit={(e) => {
+                e.preventDefault()
+                const { neu, doppelt } = pseudonymListeLesen(liste, vorhanden)
+                setFenster(null)
+                void hinzufuegen(neu, doppelt)
+                setListe('')
+              }}
+            >
+              <label>
+                Ein Pseudonym pro Zeile
+                <textarea className="lk-feld" rows={6} value={liste} onChange={(e) => setListe(e.target.value)} placeholder={'Komet-1\nKomet-2\nKomet-3'} required />
+              </label>
+              <div>
+                <button className="lk-knopf lk-knopf--haupt">Hinzufügen</button>
+              </div>
+            </form>
+          )}
+        </Fenster>
+      )}
     </>
+  )
+}
+
+/** Fenster über der Seite (wie „Paket zuteilen“): schließt mit ✕, Esc oder Tippen daneben */
+function Fenster({ titel, onSchliessen, children }: { titel: string; onSchliessen: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const taste = (e: KeyboardEvent) => e.key === 'Escape' && onSchliessen()
+    window.addEventListener('keydown', taste)
+    return () => window.removeEventListener('keydown', taste)
+  }, [onSchliessen])
+  return (
+    <div className="lk-dialog-hinter" onClick={(e) => e.target === e.currentTarget && onSchliessen()}>
+      <div className="lk-dialog" role="dialog" aria-modal="true" aria-label={titel}>
+        <div className="lk-dialog__kopf">
+          <h2>{titel}</h2>
+          <button type="button" className="lk-knopf" onClick={onSchliessen} aria-label="Schließen">
+            ✕
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
   )
 }

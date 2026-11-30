@@ -29,6 +29,7 @@ import {
 import { Sprite } from '../gemeinsam/Sprite'
 import { MONSTER, type MonsterName } from '../lib/monster'
 import { KompetenzAuswahl } from './KompetenzAuswahl'
+import { OrdnerWahl, useOffenerOrdner } from './Ordner'
 import { AntippModus } from './AntippModus'
 import { antippMeldung, ausText } from '../lib/antippen'
 import { FallendeWoerter } from '../gemeinsam/FallendeWoerter'
@@ -147,6 +148,9 @@ export function AufgabeEditor({ aufgabeId, neuerTyp = 'lueckentext', neuGemischt
   const [korrigieren, setKorrigieren] = useState(false)
   const [anzahlZeigen, setAnzahlZeigen] = useState(true)
   const [titel, setTitel] = useState('')
+  // Ordner (Jazz 2026-11-30): neue Übung landet im Ordner, der in der Liste gerade offen ist
+  const offenerOrdner = useOffenerOrdner(neuerTyp === 'erklaerung' ? 'erklaerungen' : 'uebungen')
+  const [ordnerId, setOrdnerId] = useState<string | null>(aufgabeId ? null : offenerOrdner)
   const [anweisung, setAnweisung] = useState(FORMATE[neuerTyp].anweisung)
   const [hinweis, setHinweis] = useState('')
   const [rueckmeldung, setRueckmeldung] = useState('')
@@ -237,7 +241,7 @@ export function AufgabeEditor({ aufgabeId, neuerTyp = 'lueckentext', neuGemischt
       .then(({ count }) => setHatErgebnisse((count ?? 0) > 0))
     void supabase
       .from('aufgaben')
-      .select('id, typ, titel, anweisung, farbig, hinweis, rueckmeldung_fehler, stufe, loesung, geaendert_am, monster, runden_je_durchgang, spiel')
+      .select('id, typ, titel, anweisung, farbig, hinweis, rueckmeldung_fehler, stufe, loesung, geaendert_am, monster, runden_je_durchgang, spiel, ordner_id')
       .eq('id', aufgabeId)
       .eq('archiviert', false)
       .maybeSingle()
@@ -273,6 +277,7 @@ export function AufgabeEditor({ aufgabeId, neuerTyp = 'lueckentext', neuGemischt
         setKorrigieren(l.korrigieren ?? false)
         setAnzahlZeigen(l.anzahl_zeigen ?? true)
         setTitel(a.titel)
+        setOrdnerId(a.ordner_id ?? null)
         setAnweisung(a.anweisung)
         setHinweis(a.hinweis ?? '')
         setRueckmeldung(a.rueckmeldung_fehler ?? '')
@@ -383,6 +388,7 @@ export function AufgabeEditor({ aufgabeId, neuerTyp = 'lueckentext', neuGemischt
     const ohneAnweisung = gemischt ? runden.flatMap((r, i) => (r.anweisung?.trim() ? [] : [i + 1])) : []
     if (ohneAnweisung.length) return setFehler(`${ohneAnweisung.length === 1 ? 'Runde' : 'Runden'} ${ohneAnweisung.join(', ')}: Bitte eine Arbeitsanweisung schreiben.`)
     const datensatz = {
+      ordner_id: ordnerId,
       typ: basisTyp,
       titel: titel.trim(),
       // Gemischt: Anweisung der ersten Runde steht auch an der Übung (Liste, Suche); der Tipp gilt nur je Runde
@@ -478,6 +484,7 @@ export function AufgabeEditor({ aufgabeId, neuerTyp = 'lueckentext', neuGemischt
             Titel (sehen auch die Schüler:innen)
             <input className="lk-feld" value={titel} onChange={(e) => setTitel(e.target.value)} maxLength={120} placeholder="z. B. das oder dass?" />
           </label>
+          <OrdnerWahl liste={istErklaerung ? 'erklaerungen' : 'uebungen'} wert={ordnerId} onChange={setOrdnerId} />
           {istErklaerung ? (
             // Jazz 2026-11-17: auch Erklärseiten bekommen Kompetenzen (Suche, Filter, Ordnung in der Liste); für den Lernstand zählen sie nie
             <>

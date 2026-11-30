@@ -57,6 +57,9 @@ export function FreigebenKlasse({ schueler }: { schueler: { id: string; pseudony
     setGewaehlt(new Set())
   }
 
+  // Jazz 2026-11-30: wartet niemand, reicht eine Zeile statt eines ganzen Abschnitts
+  if (liste.length === 0 && !meldung && !fehler) return <p className="lk-leise">Versuch früher freigeben: Gerade wartet niemand auf einen neuen Versuch.</p>
+
   return (
     <section className="lk-abschnitt">
       <h2>Versuch früher freigeben</h2>
@@ -67,7 +70,7 @@ export function FreigebenKlasse({ schueler }: { schueler: { id: string; pseudony
         <p className="lk-leise">Gerade wartet niemand auf einen neuen Versuch.</p>
       ) : (
         <>
-          <div className="lk-auswahl" role="group" aria-label="Für wen freigeben?">
+          <div className="lk-chips lk-chips--raster" role="group" aria-label="Für wen freigeben?">
             {schueler
               .filter((s) => wartet.has(s.id))
               .map((s) => (
