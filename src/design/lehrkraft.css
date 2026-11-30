@@ -166,6 +166,11 @@ textarea.lk-feld { padding: var(--space-xs) var(--space-sm); }
   .lk-nav, .lk-nicht-drucken { display: none !important; }
   .lk-rahmen { display: block; min-height: 0; }
   .lehrkraft, .lk-inhalt, .lk-karte { background: none !important; color: #000; border: 0; padding: 0; max-width: none; }
+  /* Firefox und Safari verteilen Grid-Inhalt nicht auf mehrere Seiten: die Karte wird beim Drucken ein Block,
+     nichts wird abgeschnitten. Abstände wie am Bildschirm (gap) als Rand. */
+  html, body { overflow: visible !important; }
+  .lk-karte { display: block; }
+  .lk-karte > * + * { margin-top: var(--space-md); }
   /* Safari kann ein Grid nicht auf mehrere Seiten verteilen (schiebt es ganz auf Seite 2 und schneidet ab):
      beim Drucken darum Blöcke, die Karten stehen als inline-block zu zweit nebeneinander. */
   .lk-linkkarten { display: block; orphans: 1; widows: 1; }
