@@ -37,8 +37,7 @@ const namen = (ids: string[], kinder: Kind[]) =>
     .map((k) => k.pseudonym)
     .join(', ')
 
-export function KlassenAufgaben({ klasse, schueler }: { klasse: Klasse; schueler: Kind[] }) {
-  const [ansicht, setAnsicht] = useGemerkt<'aufgaben' | 'hausaufgaben'>('klasse-ansicht', 'aufgaben')
+export function KlassenAufgaben({ klasse, schueler, ansicht }: { klasse: Klasse; schueler: Kind[]; ansicht: 'aufgaben' | 'hausaufgaben' }) {
   const [pakete, setPakete] = useState<PaketZeile[] | null>(null)
   const [zuteilungen, setZuteilungen] = useState<Zuteilung[]>([])
   const [fehler, setFehler] = useState<string | null>(null)
@@ -106,14 +105,6 @@ export function KlassenAufgaben({ klasse, schueler }: { klasse: Klasse; schueler
 
   return (
     <>
-      <div className="lk-reiter" role="group" aria-label="Ansicht">
-        <button type="button" className="lk-knopf" aria-pressed={ansicht === 'aufgaben'} onClick={() => setAnsicht('aufgaben')}>
-          Aufgaben
-        </button>
-        <button type="button" className="lk-knopf" aria-pressed={ansicht === 'hausaufgaben'} onClick={() => setAnsicht('hausaufgaben')}>
-          Hausaufgaben
-        </button>
-      </div>
       {fehler && <p className="lk-hinweis" role="alert">{fehler}</p>}
       {meldung && <p className="lk-erfolg" role="status">{meldung}</p>}
 

@@ -321,3 +321,11 @@
   Münzen, „⋯ Mehr“ (Öffnen, Zurücksetzen, Löschen; klappt in der Zeile auf). Listen-Filter: nur „Suchen“ offen, übrige unter „Filter“ (startet offen,
   wenn welche gesetzt sind). Übungsliste zeigt die erste Kompetenz und „+ n weitere“. Lehrkraft-Knöpfe immer 48 px hoch (auch Links, `box-sizing`),
   Tabellen schmaler gepolstert, Außenrand bis 1100 px Breite kleiner: Tabellen passen am iPad ohne seitliches Scrollen.
+- 2026-11-30 (Lehrkraft): Klassenseite kürzer: eine Reiterreihe „Schüler:innen · Aufgaben · Hausaufgaben · Einstellungen“ (eigene Adressen),
+  Aktionsleiste oben (Linkliste, Lernstand der Klasse, Münzen vergeben, + Schüler:innen); Münzen und Hinzufügen als Fenster (Pseudonyme im Raster),
+  Pseudonym antippen = Lernstand, Umbenennen unter „⋯ Mehr“; Name/KC/Jahrgang, Zurücksetzen, Löschen unter „Einstellungen“.
+  „Versuch früher freigeben“ nur eine Zeile, wenn niemand wartet.
+- 2026-11-30 (Lehrkraft): **Ordner** für Übungen, Erklärungen und Pakete (Migration `ordner`, `src/lehrkraft/Ordner.tsx`): je Liste eigene Ordner,
+  eine Ebene, ein Eintrag in höchstens einem Ordner. Übersicht = Ordner-Kacheln + Einträge ohne Ordner; Suche/Filter gehen über alle Ordner und
+  nennen den Ordner. Kästchen + „Verschieben nach“; Feld „Ordner“ im Editor; „+ Neu …“ legt im offenen Ordner an. Ordner löschen löscht nichts mit.
+  Verschieben ändert `geaendert_am` nicht (Trigger `aufgabe_zeit_bei_ordner`), sonst begännen Durchgänge der Kinder neu.
