@@ -335,3 +335,6 @@
   per Ziehen oder ↑ ↓, „+ Neue Einheit“, Einheit je Paket wählbar, Einheiten umbenennen, verschieben, löschen (Pakete bleiben zugeteilt).
   Schüler:innen sehen: laufende Hausaufgaben oben, dann „Weitere Übungen“ (ohne Einheit, neu zugeteilte zuerst), dann die Einheiten als Überschriften.
   Einheit in andere Klasse kopieren: vorerst nicht.
+- 2026-12-02 (Lehrkraft): Einheiten umbenennen per **✎ neben dem Namen** (Textfeld an Ort und Stelle, Enter speichert, Esc bricht ab).
+  Einheiten stehen im Reiter „Aufgaben“ **immer** (auch leer, auch ohne zugeteilte Pakete). Fenster „Klasse zuteilen“ hat ein Feld **„Einheit“**
+  (ohne / vorhandene / „+ neue Einheit …“); die Pakete kommen ans Ende dieser Einheit. „ohne Einheit“ lässt Einsortiertes, wo es ist.
