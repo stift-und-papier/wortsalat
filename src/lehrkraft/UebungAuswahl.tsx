@@ -9,6 +9,7 @@ import { sortiere, type Sortierung } from '../lib/sortierung'
 import { supabase } from '../lib/supabase'
 import { ARTEN, filtere, TYP_NAMEN, useListenAufgaben, type ListenAufgabe } from './AufgabenListe'
 import { ListenFilter, useGemerkt } from './ListenFilter'
+import { imOrdner, OrdnerFilter } from './Ordner'
 import { Durchgehen, type PaketAufgabe } from './PaketDetail'
 
 const SORTIERUNGEN: { wert: string; name: string; s: Sortierung }[] = [
@@ -32,7 +33,8 @@ export function UebungAuswahl({ paketId, imPaket, naechstePosition, onHinzugefue
   const [laeuft, setLaeuft] = useState(false)
 
   const imReiter = liste?.filter((a) => (a.typ === 'erklaerung') === erklaerungen && !imPaket.has(a.id))
-  const gefiltert = imReiter && filtere(imReiter, filter, kompetenzen)
+  const [ordnerWahl, setOrdnerWahl] = useGemerkt(erklaerungen ? 'paket-ordner-erklaerungen' : 'paket-ordner-uebungen', '')
+  const gefiltert = imReiter && filtere(imReiter, filter, kompetenzen).filter((a) => imOrdner(ordnerWahl, a.ordner_id))
   const sortierung = SORTIERUNGEN.find((x) => x.wert === sortWert)?.s ?? null
   const sortiert = gefiltert && sortiere(gefiltert, sortierung, (typ) => TYP_NAMEN[typ])
   const verwendet = [...new Set((imReiter ?? []).flatMap((a) => a.kompetenzIds))].flatMap((id) => kompetenzen.get(id) ?? [])
@@ -79,6 +81,7 @@ export function UebungAuswahl({ paketId, imPaket, naechstePosition, onHinzugefue
             arten={erklaerungen ? undefined : ARTEN}
             stufen={!erklaerungen}
           />
+          <OrdnerFilter liste={erklaerungen ? 'erklaerungen' : 'uebungen'} wert={ordnerWahl} onChange={setOrdnerWahl} />
           <label className="lk-auswahl__sortieren">
             Sortieren nach
             <select className="lk-feld" value={sortWert} onChange={(e) => setSortWert(e.target.value)}>

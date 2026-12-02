@@ -433,7 +433,27 @@ function aufgabeStand(a: SchuelerAufgabe, ha?: SchuelerPaket['hausaufgabe']): st
   return a.geloest ? 'Geschafft! Du kannst sie noch einmal üben.' : a.versuche > 0 ? 'Angefangen' : 'Neu'
 }
 
+// Einheiten der Lehrkraft als Überschriften (Jazz 2026-12-02). Reihenfolge kommt vom Server: laufende Hausaufgaben oben (ohne Überschrift),
+// dann Pakete ohne Einheit („Weitere Übungen“, nur wenn es Einheiten gibt), dann die Einheiten.
 function PaketListe({ pakete, basis }: { pakete: SchuelerPaket[]; basis: string }) {
+  const mitEinheiten = pakete.some((p) => p.einheit)
+  const gruppen: { schluessel: string; name: string | null; pakete: SchuelerPaket[] }[] = []
+  for (const p of pakete) {
+    const schluessel = p.hausaufgabe && !p.hausaufgabe.vorbei ? 'hausaufgabe' : (p.einheit?.id ?? 'lose')
+    const name = schluessel === 'hausaufgabe' || !mitEinheiten ? null : (p.einheit?.name ?? 'Weitere Übungen')
+    const letzte = gruppen[gruppen.length - 1] // kein .at(): Safari 15.0–15.3
+    if (letzte?.schluessel === schluessel) letzte.pakete.push(p)
+    else gruppen.push({ schluessel, name, pakete: [p] })
+  }
+  return gruppen.map((g) => (
+    <section key={g.schluessel} className="paket-gruppe" aria-label={g.name ?? undefined}>
+      {g.name && <h2 className="paket-gruppe__titel">{g.name}</h2>}
+      <PaketKarten pakete={g.pakete} basis={basis} />
+    </section>
+  ))
+}
+
+function PaketKarten({ pakete, basis }: { pakete: SchuelerPaket[]; basis: string }) {
   return (
     <ul className="paket-liste">
       {pakete.map((p) => {

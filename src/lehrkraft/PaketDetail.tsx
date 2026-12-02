@@ -12,6 +12,7 @@ import { PaketTags, TagAuswahl } from './PaketTags'
 import { UebungAuswahl } from './UebungAuswahl'
 import { closestCenter, DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { ZuteilenDialog } from './KlassenAufgaben'
 import { CSS } from '@dnd-kit/utilities'
 
 export type PaketAufgabe = Aufgabe & { inhalt: LueckentextInhaltSchueler }
@@ -70,6 +71,7 @@ export function PaketDetail({ paketId, vorschau }: { paketId: string; vorschau: 
   )
   const [daten, setDaten] = useState<Daten | null>(null)
   const [fehler, setFehler] = useState<string | null>(null)
+  const [zuteilen, setZuteilen] = useState(false)
 
   const laden = useCallback(async () => {
     const [p, pa, z, k, s] = await Promise.all([
@@ -213,39 +215,21 @@ export function PaketDetail({ paketId, vorschau }: { paketId: string; vorschau: 
             })}
           </ul>
         )}
-        <form
-          className="lk-zeile"
-          onSubmit={(e) => {
-            e.preventDefault()
-            const wert = new FormData(e.currentTarget).get('ziel') as string
-            if (!wert) return
-            const [art, id] = wert.split(':')
-            // Klassen-Aufgaben (Jazz 2026-11-18): über zuteilen, damit eine neue Zuteilung die alte ersetzt; Entfernen blendet nur aus
-            const klasse = art === 'k' ? id : (schueler.find((s) => s.id === id)?.klasse_id ?? '')
-            void ausfuehren(supabase.rpc('zuteilen', { p_pakete: [paket.id], p_klasse: klasse, p_schueler: art === 'k' ? null : [id] }))
-          }}
-        >
-          <label>
-            Zuweisen an
-            <select className="lk-feld" name="ziel">
-              {klassen.map((k) => (
-                <optgroup key={k.id} label={`Klasse ${k.name}`}>
-                  <option value={`k:${k.id}`}>Ganze Klasse {k.name}</option>
-                  {schueler
-                    .filter((s) => s.klasse_id === k.id)
-                    .map((s) => (
-                      <option key={s.id} value={`s:${s.id}`}>
-                        nur {s.pseudonym}
-                      </option>
-                    ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
-          <button className="lk-knopf lk-knopf--haupt" disabled={klassen.length === 0}>
-            Zuweisen
+        <div className="lk-knopfreihe">
+          <button type="button" className="lk-knopf lk-knopf--haupt" disabled={klassen.length === 0} onClick={() => setZuteilen(true)}>
+            Klasse zuteilen …
           </button>
-        </form>
+        </div>
+        {zuteilen && (
+          <ZuteilenDialog
+            pakete={[paket]}
+            onSchliessen={() => setZuteilen(false)}
+            onFertig={() => {
+              setZuteilen(false)
+              void laden()
+            }}
+          />
+        )}
       </section>
 
       <section className="lk-abschnitt">

@@ -434,3 +434,9 @@ td:has(> .lk-kaestchen), th:has(> .lk-kaestchen) { width: 48px; padding-block: 0
   position: sticky; top: 0; z-index: 3; margin-block: var(--space-sm); padding: var(--space-sm) var(--space-md);
   background: var(--color-lk-papier-2); border: 1px solid var(--color-lk-aktion); border-radius: var(--radius-lk);
 }
+
+/* Einheiten im Reiter „Aufgaben“ der Klasse (Jazz 2026-12-02): Kopf mit Name und Knöpfen, blaue Kante links wie Ordner */
+.lk-einheit { display: grid; gap: var(--space-xs); margin-top: var(--space-md); padding-left: var(--space-sm); border-left: 4px solid var(--color-lk-aktion); }
+.lk-einheit__kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs); }
+.lk-einheit__kopf h3 { margin: 0; }
+.lk-eintrag .lk-knopfreihe select { width: 12rem; }

@@ -1,6 +1,6 @@
 // Ordner für Übungen, Erklärungen und Pakete (Jazz 2026-11-30): eine Ebene, je Liste eigene Ordner.
 // Übersicht = Ordner-Kacheln + Einträge ohne Ordner; im Ordner = Pfad, Umbenennen, Löschen. Suche geht über alle Ordner.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { fehlerText } from '../lib/fehler'
 import { supabase } from '../lib/supabase'
 import { useGemerkt } from './ListenFilter'
@@ -121,12 +121,15 @@ export function Verschieben({
   ordner,
   onFertig,
   setFehler,
+  children,
 }: {
   tabelle: 'aufgaben' | 'pakete'
   ids: string[]
   ordner: Ordner[]
   onFertig: (ziel: string | null) => void
   setFehler: (text: string | null) => void
+  /** weitere Knöpfe für die Auswahl (z. B. „Klasse zuteilen …“) */
+  children?: ReactNode
 }) {
   const [ziel, setZiel] = useState('')
   if (ids.length === 0) return null
@@ -159,6 +162,7 @@ export function Verschieben({
       >
         Verschieben
       </button>
+      {children}
     </div>
   )
 }
@@ -198,3 +202,34 @@ export function Kaestchen({ name, an, onChange }: { name: string; an: boolean; o
     </label>
   )
 }
+
+/** Ordner als Filter in Auswahlfenstern („Paket → Hinzufügen“, „Klasse → Pakete“): '' = alle, 'ohne' = ohne Ordner, sonst Ordner-id */
+export function OrdnerFilter({ liste, wert, onChange }: { liste: OrdnerListe; wert: string; onChange: (wert: string) => void }) {
+  const [ordner, setOrdner] = useState<Ordner[]>([])
+  useEffect(() => {
+    void supabase
+      .from('ordner')
+      .select('id, name')
+      .eq('liste', liste)
+      .order('name')
+      .then(({ data }) => setOrdner(data ?? []))
+  }, [liste])
+  if (ordner.length === 0) return null
+  return (
+    <label className="lk-auswahl__sortieren">
+      Ordner
+      <select className="lk-feld" value={wert} onChange={(e) => onChange(e.target.value)}>
+        <option value="">alle Ordner</option>
+        <option value="ohne">ohne Ordner</option>
+        {ordner.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+/** Passt ein Eintrag zum Ordner-Filter? */
+export const imOrdner = (wert: string, ordnerId: string | null | undefined) => !wert || (wert === 'ohne' ? !ordnerId : ordnerId === wert)

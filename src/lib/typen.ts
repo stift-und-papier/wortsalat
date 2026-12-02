@@ -235,6 +235,8 @@ export type SchuelerPaket = {
   beschreibung: string | null
   /** laufende oder abgelaufene Hausaufgabe (null = keine) */
   hausaufgabe?: { frist: string; versuche: number | null; vorbei: boolean } | null
+  /** Einheit der Lehrkraft für diese Klasse (null = ohne Einheit) */
+  einheit?: { id: string; name: string } | null
   aufgaben: SchuelerAufgabe[]
 }
 

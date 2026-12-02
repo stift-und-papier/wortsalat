@@ -8,8 +8,12 @@ import { supabase } from '../lib/supabase'
 import type { Klasse, Paket } from '../lib/typen'
 import { ListenFilter, useGemerkt, useKompetenzen } from './ListenFilter'
 import { PaketTags } from './PaketTags'
+import { imOrdner, OrdnerFilter } from './Ordner'
 import { KlassenHausaufgaben } from './Hausaufgaben'
 import { fristText } from '../lib/frist'
+import { closestCenter, DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core'
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 
 type Kind = { id: string; pseudonym: string }
 type PaketZeile = Paket & { paket_aufgaben: { aufgaben: { aufgabe_kompetenzen: { kompetenz_id: string }[] } | null }[] }
@@ -24,6 +28,10 @@ type Zuteilung = {
   freigegeben_am: string | null
   zuweisung_einzeln: { schueler_id: string; entfernt_am: string | null; frist: string | null; freigegeben_am: string | null }[]
 }
+
+// Einheiten und Reihenfolge je Klasse (Jazz 2026-12-02, Migration einheiten)
+type Einheit = { id: string; name: string; position: number; erstellt_am: string }
+type Platz = { paket_id: string; einheit_id: string | null; position: number }
 
 const SORTIERUNGEN = [
   { wert: 'neu', name: 'neueste zuerst' },
@@ -46,12 +54,19 @@ export function KlassenAufgaben({ klasse, schueler, ansicht }: { klasse: Klasse;
   const [sortWert, setSortWert] = useGemerkt('klasse-pakete-sortierung', 'neu')
   const [gewaehlt, setGewaehlt] = useState<string[]>([])
   const [dialog, setDialog] = useState(false)
+  const [einheiten, setEinheiten] = useState<Einheit[]>([])
+  const [plaetze, setPlaetze] = useState<Platz[]>([])
+  const sensoren = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
   const kompetenzen = useKompetenzen(setFehler)
   const schluessel = schueler.map((s) => s.id).join(',')
 
   const laden = useCallback(async () => {
     const wer = schluessel ? `klasse_id.eq.${klasse.id},schueler_id.in.(${schluessel})` : `klasse_id.eq.${klasse.id}`
-    const [p, z] = await Promise.all([
+    const [p, z, e, r] = await Promise.all([
       supabase
         .from('pakete')
         .select('*, paket_aufgaben(aufgaben(aufgabe_kompetenzen(kompetenz_id)))')
@@ -62,8 +77,13 @@ export function KlassenAufgaben({ klasse, schueler, ansicht }: { klasse: Klasse;
         .select('id, paket_id, klasse_id, schueler_id, erstellt_am, hausaufgabe_ab, frist, freigegeben_am, zuweisung_einzeln(schueler_id, entfernt_am, frist, freigegeben_am)')
         .is('entfernt_am', null)
         .or(wer),
+      supabase.from('einheiten').select('id, name, position, erstellt_am').eq('klasse_id', klasse.id).order('position').order('erstellt_am'),
+      supabase.from('klassen_reihenfolge').select('paket_id, einheit_id, position').eq('klasse_id', klasse.id),
     ])
-    if (p.error || z.error) return setFehler(fehlerText(p.error ?? z.error))
+    const fehlerhaft = [p, z, e, r].find((x) => x.error)
+    if (fehlerhaft?.error) return setFehler(fehlerText(fehlerhaft.error))
+    setEinheiten(e.data as Einheit[])
+    setPlaetze(r.data as Platz[])
     setPakete(p.data as PaketZeile[])
     setZuteilungen(z.data as Zuteilung[])
   }, [klasse.id, schluessel])
@@ -81,26 +101,115 @@ export function KlassenAufgaben({ klasse, schueler, ansicht }: { klasse: Klasse;
     const raus = new Set(ganz?.zuweisung_einzeln.filter((e) => e.entfernt_am).map((e) => e.schueler_id) ?? [])
     const einzeln = new Set(eigene.flatMap((z) => (z.schueler_id ? [z.schueler_id] : [])))
     const haben = schueler.filter((s) => (ganz && !raus.has(s.id)) || einzeln.has(s.id)).map((s) => s.id)
-    const seit = eigene.map((z) => z.erstellt_am).sort()[0]
+    const zeiten = eigene.map((z) => z.erstellt_am).sort()
+    const seit = zeiten[0]
+    const neuste = zeiten[zeiten.length - 1]
     // laufende Hausaufgabe (Einzelheiten in der Ansicht Hausaufgaben)
     const ha = eigene.find((z) => z.hausaufgabe_ab && !z.freigegeben_am && z.frist && Date.parse(z.frist) > Date.now())
     // Klassenfrist vorbei, aber einzelne haben noch eine eigene Frist
     const einzelne = !ha && eigene.some((z) => z.hausaufgabe_ab && !z.freigegeben_am && z.zuweisung_einzeln.some((e) => !e.entfernt_am && !e.freigegeben_am && e.frist && Date.parse(e.frist) > Date.now()))
-    return [{ paket: p, ganz: !!ganz, haben, seit, bis: ha?.frist ?? null, einzelne }]
+    return [{ paket: p, ganz: !!ganz, haben, seit, neuste, bis: ha?.frist ?? null, einzelne }]
   })
   const schonZugeteilt = new Set(zugeteilt.map((z) => z.paket.id))
 
   const ids = (p: PaketZeile) => [...new Set(p.paket_aufgaben.flatMap((pa) => pa.aufgaben?.aufgabe_kompetenzen.map((z) => z.kompetenz_id) ?? []))]
-  const gefiltert = pakete?.filter((p) => passt(p.titel, ids(p), filter, kompetenzen, p.zweige))
+  const [ordnerWahl, setOrdnerWahl] = useGemerkt('klasse-pakete-ordner', '')
+  const gefiltert = pakete?.filter((p) => passt(p.titel, ids(p), filter, kompetenzen, p.zweige) && imOrdner(ordnerWahl, p.ordner_id))
   const sortiert = sortWert === 'titel' ? gefiltert && [...gefiltert].sort((a, b) => a.titel.localeCompare(b.titel, 'de', { numeric: true })) : gefiltert
   const verwendet = [...new Set((pakete ?? []).flatMap(ids))].flatMap((id) => kompetenzen.get(id) ?? [])
 
   async function herausnehmen(paket: Paket, kinder: string[] | null) {
     const { error } = await supabase.rpc('herausnehmen', { p_paket: paket.id, p_klasse: klasse.id, p_schueler: kinder })
     if (error) return setFehler(fehlerText(error))
+    // für alle heraus: Platz vergessen, damit es beim erneuten Zuteilen wieder oben als neu erscheint
+    if (!kinder) await supabase.from('klassen_reihenfolge').delete().eq('klasse_id', klasse.id).eq('paket_id', paket.id)
     setFehler(null)
     setMeldung(kinder ? `„${paket.titel}“ für ${namen(kinder, schueler)} herausgenommen. Die Ergebnisse bleiben erhalten.` : `„${paket.titel}“ für die ganze Klasse herausgenommen. Die Ergebnisse bleiben erhalten.`)
     void laden()
+  }
+
+  // Reihenfolge wie bei den Kindern: noch nie Sortiertes (neu Zugeteiltes) zuerst, dann nach Platz
+  const platz = new Map(plaetze.map((x) => [x.paket_id, x]))
+  const gruppe = (einheitId: string | null) =>
+    zugeteilt
+      .filter((z) => (platz.get(z.paket.id)?.einheit_id ?? null) === einheitId)
+      .sort((a, b) => {
+        const pa = platz.get(a.paket.id)
+        const pb = platz.get(b.paket.id)
+        if (!pa !== !pb) return pa ? 1 : -1
+        return (pa && pb ? pa.position - pb.position : 0) || b.neuste.localeCompare(a.neuste)
+      })
+
+  async function speichern(auftrag: PromiseLike<{ error: unknown }>) {
+    const { error } = await auftrag
+    if (error) setFehler(fehlerText(error))
+    else setFehler(null)
+    void laden()
+  }
+
+  /** Pakete einer Gruppe in dieser Reihenfolge speichern (verschiebt sie dabei auch in die Einheit) */
+  function ordnen(einheitId: string | null, reihe: string[]) {
+    const neu = reihe.map((paket_id, i) => ({ klasse_id: klasse.id, paket_id, einheit_id: einheitId, position: i }))
+    setPlaetze((alt) => [...alt.filter((x) => !reihe.includes(x.paket_id)), ...neu]) // sofort zeigen
+    void speichern(supabase.from('klassen_reihenfolge').upsert(neu))
+  }
+  const inEinheit = (paketId: string, einheitId: string | null) => ordnen(einheitId, [...gruppe(einheitId).map((z) => z.paket.id), paketId])
+
+  function einheitNeu() {
+    const name = window.prompt('Name der Einheit (z. B. Vorbereitung Klassenarbeit):')?.trim()
+    if (name) void speichern(supabase.from('einheiten').insert({ klasse_id: klasse.id, name: name.slice(0, 60), position: einheiten.length }))
+  }
+  function einheitenOrdnen(reihe: Einheit[]) {
+    setEinheiten(reihe)
+    void speichern(supabase.from('einheiten').upsert(reihe.map((e, i) => ({ id: e.id, klasse_id: klasse.id, name: e.name, position: i }))))
+  }
+  async function einheitHerausnehmen(e: Einheit) {
+    const liste = gruppe(e.id)
+    if (!window.confirm(`Alle ${liste.length} Pakete der Einheit „${e.name}“ für die ganze Klasse herausnehmen?\n\nDie Ergebnisse bleiben erhalten.`)) return
+    for (const z of liste) {
+      const { error } = await supabase.rpc('herausnehmen', { p_paket: z.paket.id, p_klasse: klasse.id, p_schueler: null })
+      if (error) return setFehler(fehlerText(error))
+    }
+    setMeldung(`Einheit „${e.name}“ herausgenommen. Die Ergebnisse bleiben erhalten.`)
+    void laden()
+  }
+
+  /** Eine Gruppe (ohne Einheit oder eine Einheit): ziehen oder ↑ ↓, Einheit wählen */
+  const gruppeZeigen = (einheitId: string | null) => {
+    const liste = gruppe(einheitId)
+    const reihe = liste.map((z) => z.paket.id)
+    if (liste.length === 0) return <p className="lk-leise">{einheitId ? 'Noch leer. Wählen Sie bei einem Paket diese Einheit aus.' : 'Alle Pakete liegen in Einheiten.'}</p>
+    return (
+      <DndContext
+        sensors={sensoren}
+        collisionDetection={closestCenter}
+        onDragEnd={(e) => {
+          const von = reihe.indexOf(String(e.active.id))
+          const nach = reihe.indexOf(String(e.over?.id))
+          if (von >= 0 && nach >= 0 && von !== nach) ordnen(einheitId, arrayMove(reihe, von, nach))
+        }}
+      >
+        <SortableContext items={reihe} strategy={verticalListSortingStrategy}>
+          <ul className="lk-liste">
+            {liste.map((z, i) => (
+              <ZugeteiltZeile
+                key={z.paket.id}
+                {...z}
+                schueler={schueler}
+                herausnehmen={(kinder) => void herausnehmen(z.paket, kinder)}
+                erste={i === 0}
+                letzte={i === liste.length - 1}
+                hoch={() => ordnen(einheitId, arrayMove(reihe, i, i - 1))}
+                runter={() => ordnen(einheitId, arrayMove(reihe, i, i + 1))}
+                einheiten={einheiten}
+                einheitId={einheitId}
+                onEinheit={(ziel) => inEinheit(z.paket.id, ziel)}
+              />
+            ))}
+          </ul>
+        </SortableContext>
+      </DndContext>
+    )
   }
 
   return (
@@ -119,11 +228,67 @@ export function KlassenAufgaben({ klasse, schueler, ansicht }: { klasse: Klasse;
             ) : zugeteilt.length === 0 ? (
               <p>Noch keine Aufgaben. Wählen Sie unten Pakete aus und tippen Sie auf „Zuteilen“.</p>
             ) : (
-              <ul className="lk-liste">
-                {zugeteilt.map((z) => (
-                  <ZugeteiltZeile key={z.paket.id} {...z} schueler={schueler} herausnehmen={(kinder) => void herausnehmen(z.paket, kinder)} />
+              <>
+                <p className="lk-leise">
+                  In dieser Reihenfolge sehen die Kinder ihre Aufgaben. Ziehen Sie am Griff ⠿ oder nutzen Sie ↑ ↓. Laufende Hausaufgaben stehen bei den Kindern
+                  immer ganz oben.
+                </p>
+                {einheiten.length > 0 && <h3>Ohne Einheit</h3>}
+                {gruppeZeigen(null)}
+                {einheiten.map((e, i) => (
+                  <div key={e.id} className="lk-einheit">
+                    <div className="lk-einheit__kopf">
+                      <h3>{e.name}</h3>
+                      <div className="lk-knopfreihe">
+                        <button type="button" className="lk-knopf" disabled={i === 0} onClick={() => einheitenOrdnen(arrayMove(einheiten, i, i - 1))} aria-label={`Einheit ${e.name} nach oben`}>
+                          ↑
+                        </button>
+                        <button type="button" className="lk-knopf" disabled={i === einheiten.length - 1} onClick={() => einheitenOrdnen(arrayMove(einheiten, i, i + 1))} aria-label={`Einheit ${e.name} nach unten`}>
+                          ↓
+                        </button>
+                        <details className="lk-mehr">
+                          <summary className="lk-knopf" aria-label={`Weitere Aktionen für Einheit ${e.name}`}>
+                            ⋯ Mehr
+                          </summary>
+                          <div className="lk-mehr__liste">
+                            <button
+                              type="button"
+                              className="lk-knopf"
+                              onClick={() => {
+                                const name = window.prompt('Neuer Name der Einheit:', e.name)?.trim()
+                                if (name && name !== e.name) void speichern(supabase.from('einheiten').update({ name: name.slice(0, 60) }).eq('id', e.id))
+                              }}
+                            >
+                              Umbenennen
+                            </button>
+                            <button type="button" className="lk-knopf" disabled={gruppe(e.id).length === 0} onClick={() => void einheitHerausnehmen(e)}>
+                              Alle herausnehmen
+                            </button>
+                            <button
+                              type="button"
+                              className="lk-knopf"
+                              onClick={() => {
+                                if (window.confirm(`Einheit „${e.name}“ löschen?\n\nDie Pakete darin bleiben zugeteilt und stehen danach ohne Einheit.`))
+                                  void speichern(supabase.from('einheiten').delete().eq('id', e.id))
+                              }}
+                            >
+                              Einheit löschen
+                            </button>
+                          </div>
+                        </details>
+                      </div>
+                    </div>
+                    {gruppeZeigen(e.id)}
+                  </div>
                 ))}
-              </ul>
+              </>
+            )}
+            {pakete !== null && (
+              <div className="lk-knopfreihe">
+                <button type="button" className="lk-knopf" onClick={einheitNeu}>
+                  + Neue Einheit
+                </button>
+              </div>
             )}
           </section>
 
@@ -134,6 +299,7 @@ export function KlassenAufgaben({ klasse, schueler, ansicht }: { klasse: Klasse;
               <>
                 <ListenFilter filter={filter} onChange={setFilter} verwendet={verwendet} treffer={gefiltert?.length ?? 0} gesamt={pakete.length} suchText="Paketname …" />
                 <div className="lk-zeile">
+                  <OrdnerFilter liste="pakete" wert={ordnerWahl} onChange={setOrdnerWahl} />
                   <label>
                     Sortieren
                     <select className="lk-feld" value={sortWert} onChange={(e) => setSortWert(e.target.value)}>
@@ -183,7 +349,7 @@ export function KlassenAufgaben({ klasse, schueler, ansicht }: { klasse: Klasse;
       {dialog && pakete && (
         <ZuteilenDialog
           pakete={pakete.filter((p) => gewaehlt.includes(p.id))}
-          klasse={klasse}
+          klasseId={klasse.id}
           onSchliessen={() => setDialog(false)}
           onFertig={(text) => {
             setDialog(false)
@@ -199,9 +365,26 @@ export function KlassenAufgaben({ klasse, schueler, ansicht }: { klasse: Klasse;
 }
 
 /** Eine zugeteilte Aufgabe mit „Herausnehmen“ (ganze Klasse oder einzelne Pseudonyme antippen) */
-function ZugeteiltZeile(props: { paket: Paket; ganz: boolean; haben: string[]; seit: string; bis: string | null; einzelne: boolean; schueler: Kind[]; herausnehmen: (kinder: string[] | null) => void }) {
+function ZugeteiltZeile(props: {
+  paket: Paket
+  ganz: boolean
+  haben: string[]
+  seit: string
+  bis: string | null
+  einzelne: boolean
+  schueler: Kind[]
+  herausnehmen: (kinder: string[] | null) => void
+  erste: boolean
+  letzte: boolean
+  hoch: () => void
+  runter: () => void
+  einheiten: Einheit[]
+  einheitId: string | null
+  onEinheit: (einheitId: string | null) => void
+}) {
   const { paket, ganz, haben, seit, schueler } = props
   const [offen, setOffen] = useState(false)
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: paket.id })
   const [wahl, setWahl] = useState<Set<string>>(new Set())
   const ohne = schueler.filter((s) => !haben.includes(s.id)).map((s) => s.id)
   function los(kinder: string[] | null) {
@@ -216,8 +399,11 @@ function ZugeteiltZeile(props: { paket: Paket; ganz: boolean; haben: string[]; s
     : `${haben.length === 1 ? '1 Schüler:in' : `${haben.length} Schüler:innen`}: ${namen(haben, schueler)}`
 
   return (
-    <li className="lk-eintrag">
+    <li ref={setNodeRef} className="lk-eintrag" data-zieht={isDragging || undefined} style={{ transform: CSS.Transform.toString(transform), transition }}>
       <span>
+        <button type="button" className="lk-griff" aria-label={`${paket.titel} ziehen, um die Reihenfolge zu ändern`} {...attributes} {...listeners}>
+          ⠿
+        </button>
         <strong>{paket.titel}</strong>
         <br />
         <span className="lk-leise">
@@ -225,9 +411,27 @@ function ZugeteiltZeile(props: { paket: Paket; ganz: boolean; haben: string[]; s
           {props.bis ? ` · Hausaufgabe bis ${fristText(props.bis)}` : props.einzelne && ' · Hausaufgabe läuft noch für einzelne'}
         </span>
       </span>
-      <button type="button" className="lk-knopf" aria-expanded={offen} onClick={() => setOffen(!offen)}>
-        Herausnehmen {offen ? '▴' : '▾'}
-      </button>
+      <span className="lk-knopfreihe">
+        <button type="button" className="lk-knopf" disabled={props.erste} onClick={props.hoch} aria-label={`${paket.titel} nach oben`}>
+          ↑
+        </button>
+        <button type="button" className="lk-knopf" disabled={props.letzte} onClick={props.runter} aria-label={`${paket.titel} nach unten`}>
+          ↓
+        </button>
+        {props.einheiten.length > 0 && (
+          <select className="lk-feld" aria-label={`Einheit von ${paket.titel}`} value={props.einheitId ?? ''} onChange={(e) => props.onEinheit(e.target.value || null)}>
+            <option value="">ohne Einheit</option>
+            {props.einheiten.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.name}
+              </option>
+            ))}
+          </select>
+        )}
+        <button type="button" className="lk-knopf" aria-expanded={offen} onClick={() => setOffen(!offen)}>
+          Herausnehmen {offen ? '▴' : '▾'}
+        </button>
+      </span>
       {offen && (
         <div className="lk-ganz">
           <p className="lk-leise">Herausnehmen blendet die Aufgabe nur aus. Ergebnisse und Lernstand bleiben erhalten.</p>
@@ -275,14 +479,23 @@ function ZugeteiltZeile(props: { paket: Paket; ganz: boolean; haben: string[]; s
   )
 }
 
-/** Fenster „Zuteilen“: Klasse wählen (nur eigene), Schüler:innen antippen (Standard: alle) */
-function ZuteilenDialog(props: { pakete: Paket[]; klasse: Klasse; onSchliessen: () => void; onFertig: (text: string) => void }) {
-  const [klassen, setKlassen] = useState<Pick<Klasse, 'id' | 'name'>[]>([props.klasse])
-  const [klasseId, setKlasseId] = useState(props.klasse.id)
+/** Fenster „Zuteilen“: Klasse wählen (nur eigene), Schüler:innen antippen (Standard: alle).
+ *  Aus der Übungsliste (Jazz 2026-12-02): neueUebungen werden vorher zu einem neuen Paket mit eigenem Namen geschnürt. */
+export function ZuteilenDialog(props: {
+  pakete: Pick<Paket, 'id' | 'titel'>[]
+  klasseId?: string
+  neueUebungen?: { id: string; titel: string }[]
+  onSchliessen: () => void
+  onFertig: (text: string) => void
+}) {
+  const [klassen, setKlassen] = useState<Pick<Klasse, 'id' | 'name'>[]>([])
+  const [klasseId, setKlasseId] = useState(props.klasseId ?? '')
   const [kinder, setKinder] = useState<Kind[] | null>(null)
   const [wahl, setWahl] = useState<Set<string>>(new Set())
   const [fehler, setFehler] = useState<string | null>(null)
   const [laeuft, setLaeuft] = useState(false)
+  const neu = props.neueUebungen
+  const [paketName, setPaketName] = useState(neu?.length === 1 ? neu[0].titel : '')
   const { onSchliessen } = props
 
   useEffect(() => {
@@ -290,11 +503,17 @@ function ZuteilenDialog(props: { pakete: Paket[]; klasse: Klasse; onSchliessen: 
       .from('klassen')
       .select('id, name')
       .order('name')
-      .then(({ data, error }) => (error ? setFehler(fehlerText(error)) : setKlassen(data)))
+      .then(({ data, error }) => {
+        if (error) return setFehler(fehlerText(error))
+        setKlassen(data)
+        // ohne vorgegebene Klasse (Paket- und Übungsliste): die erste
+        setKlasseId((alt) => alt || (data[0]?.id ?? ''))
+      })
   }, [])
 
   useEffect(() => {
     setKinder(null)
+    if (!klasseId) return
     void supabase
       .from('schueler')
       .select('id, pseudonym')
@@ -316,22 +535,47 @@ function ZuteilenDialog(props: { pakete: Paket[]; klasse: Klasse; onSchliessen: 
   const alle = !!kinder && wahl.size === kinder.length
   const klassenName = klassen.find((k) => k.id === klasseId)?.name ?? ''
 
+  // Übungen aus der Übungsliste: erst ein Paket schnüren; scheitert das Füllen, wird das leere Paket wieder gelöscht
+  async function paketSchnueren(): Promise<string | null> {
+    if (!neu) return null
+    const p = await supabase.from('pakete').insert({ titel: paketName.trim() }).select('id').single()
+    if (p.error) return (setFehler(fehlerText(p.error)), null)
+    const pa = await supabase.from('paket_aufgaben').insert(neu.map((a, i) => ({ paket_id: p.data.id, aufgabe_id: a.id, position: i })))
+    if (pa.error) {
+      await supabase.from('pakete').delete().eq('id', p.data.id)
+      return (setFehler(fehlerText(pa.error)), null)
+    }
+    return p.data.id
+  }
+
   async function zuteilen() {
     if (!kinder) return
     setLaeuft(true)
-    const { error } = await supabase.rpc('zuteilen', { p_pakete: props.pakete.map((p) => p.id), p_klasse: klasseId, p_schueler: alle ? null : [...wahl] })
+    const neueId = neu ? await paketSchnueren() : null
+    if (neu && !neueId) return setLaeuft(false)
+    const ids = neueId ? [neueId] : props.pakete.map((p) => p.id)
+    const { error } = await supabase.rpc('zuteilen', { p_pakete: ids, p_klasse: klasseId, p_schueler: alle ? null : [...wahl] })
     setLaeuft(false)
     if (error) return setFehler(fehlerText(error))
-    const was = props.pakete.length === 1 ? `„${props.pakete[0].titel}“` : `${props.pakete.length} Pakete`
+    const was = neu ? `Das neue Paket „${paketName.trim()}“` : props.pakete.length === 1 ? `„${props.pakete[0].titel}“` : `${props.pakete.length} Pakete`
     props.onFertig(alle ? `${was} an die ganze Klasse ${klassenName} zugeteilt.` : `${was} an ${namen([...wahl], kinder)} (Klasse ${klassenName}) zugeteilt.`)
   }
 
   return (
     <div className="lk-dialog-hinter" onClick={(e) => e.target === e.currentTarget && onSchliessen()}>
       <div className="lk-dialog" role="dialog" aria-modal="true" aria-labelledby="zuteilen-titel">
-        <h2 id="zuteilen-titel">{props.pakete.length === 1 ? '1 Paket zuteilen' : `${props.pakete.length} Pakete zuteilen`}</h2>
-        <p className="lk-leise">{props.pakete.map((p) => p.titel).join(', ')}</p>
+        <h2 id="zuteilen-titel">
+          {neu ? (neu.length === 1 ? '1 Übung zuteilen' : `${neu.length} Übungen zuteilen`) : props.pakete.length === 1 ? '1 Paket zuteilen' : `${props.pakete.length} Pakete zuteilen`}
+        </h2>
+        <p className="lk-leise">{(neu ?? props.pakete).map((p) => p.titel).join(', ')}</p>
         {fehler && <p className="lk-hinweis" role="alert">{fehler}</p>}
+        {neu && (
+          <label>
+            Name des Pakets (sehen auch die Schüler:innen)
+            <input className="lk-feld" value={paketName} onChange={(e) => setPaketName(e.target.value)} maxLength={120} placeholder="z. B. Vorbereitung Klassenarbeit" required />
+            <span className="lk-leise">Kinder bekommen Übungen immer in einem Paket. Es erscheint danach auch unter „Pakete“.</span>
+          </label>
+        )}
         <label>
           Klasse
           <select className="lk-feld" value={klasseId} onChange={(e) => setKlasseId(e.target.value)} autoFocus>
@@ -382,7 +626,7 @@ function ZuteilenDialog(props: { pakete: Paket[]; klasse: Klasse; onSchliessen: 
           <button type="button" className="lk-knopf" onClick={onSchliessen}>
             Abbrechen
           </button>
-          <button type="button" className="lk-knopf lk-knopf--haupt" disabled={laeuft || !kinder || (kinder.length > 0 && wahl.size === 0)} onClick={() => void zuteilen()}>
+          <button type="button" className="lk-knopf lk-knopf--haupt" disabled={laeuft || !kinder || (kinder.length > 0 && wahl.size === 0) || (!!neu && !paketName.trim())} onClick={() => void zuteilen()}>
             Zuteilen
           </button>
         </div>

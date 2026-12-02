@@ -329,3 +329,9 @@
   eine Ebene, ein Eintrag in höchstens einem Ordner. Übersicht = Ordner-Kacheln + Einträge ohne Ordner; Suche/Filter gehen über alle Ordner und
   nennen den Ordner. Kästchen + „Verschieben nach“; Feld „Ordner“ im Editor; „+ Neu …“ legt im offenen Ordner an. Ordner löschen löscht nichts mit.
   Verschieben ändert `geaendert_am` nicht (Trigger `aufgabe_zeit_bei_ordner`), sonst begännen Durchgänge der Kinder neu.
+- 2026-12-02 (Lehrkraft): **Zuteilen aus den Listen**: Pakete und Übungen ankreuzen → „Klasse zuteilen …“ (auch auf der Paketseite). Einzelne Übungen
+  werden dabei automatisch zu einem Paket mit eigenem Namen geschnürt (sehen auch die Schüler:innen). Ordner-Filter in allen Auswahlfenstern.
+  **Einheiten** je Klasse (Migration `einheiten`: `einheiten`, `klassen_reihenfolge` je Klasse und Paket): Reiter „Aufgaben“ der Klasse ordnet Pakete
+  per Ziehen oder ↑ ↓, „+ Neue Einheit“, Einheit je Paket wählbar, Einheiten umbenennen, verschieben, löschen (Pakete bleiben zugeteilt).
+  Schüler:innen sehen: laufende Hausaufgaben oben, dann „Weitere Übungen“ (ohne Einheit, neu zugeteilte zuerst), dann die Einheiten als Überschriften.
+  Einheit in andere Klasse kopieren: vorerst nicht.
