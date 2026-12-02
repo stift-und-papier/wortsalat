@@ -8,6 +8,7 @@ import type { Paket } from '../lib/typen'
 import { ListenFilter, useKompetenzen } from './ListenFilter'
 import { PaketTags, TagAuswahl } from './PaketTags'
 import { Kaestchen, OrdnerKopf, useOrdner, useOffenerOrdner, Verschieben } from './Ordner'
+import { ZuteilenDialog } from './KlassenAufgaben'
 
 // Kompetenzen eines Pakets = die seiner Aufgaben
 type PaketMitAnzahl = Paket & {
@@ -35,6 +36,8 @@ export function PaketListe() {
   // Ordner (Jazz 2026-11-30): ohne Suche/Filter nur der offene Ordner bzw. alles ohne Ordner
   const { ordner, offen, setOffen, laden, ordnerVon } = useOrdner('pakete', setFehler)
   const [gewaehlt, setGewaehlt] = useState<string[]>([])
+  const [zuteilen, setZuteilen] = useState(false)
+  const [meldung, setMeldung] = useState<string | null>(null)
   const sucht = JSON.stringify(filter) !== JSON.stringify(LEERER_FILTER)
   const ordnerName = new Map(ordner.map((o) => [o.id, o.name]))
   const anzahl = new Map<string | null, number>()
@@ -52,6 +55,7 @@ export function PaketListe() {
         </a>
       </div>
       {fehler && <p className="lk-hinweis" role="alert">{fehler}</p>}
+      {meldung && <p className="lk-erfolg" role="status">{meldung}</p>}
       {pakete && pakete.length > 0 && (
         <ListenFilter filter={filter} onChange={setFilter} verwendet={verwendet} treffer={gefiltert?.length ?? 0} gesamt={pakete.length} suchText="Paketname …" />
       )}
@@ -81,7 +85,11 @@ export function PaketListe() {
           setPakete((alt) => alt && alt.map((p) => (gewaehlt.includes(p.id) ? { ...p, ordner_id: ziel } : p)))
           setGewaehlt([])
         }}
-      />
+      >
+        <button type="button" className="lk-knopf" onClick={() => setZuteilen(true)}>
+          Klasse zuteilen …
+        </button>
+      </Verschieben>
       {gefiltert === undefined ? (
         <p className="lk-leise" role="status">Lädt …</p>
       ) : pakete?.length === 0 ? (
@@ -107,6 +115,18 @@ export function PaketListe() {
             </li>
           ))}
         </ul>
+      )}
+      {zuteilen && (
+        <ZuteilenDialog
+          pakete={(pakete ?? []).filter((p) => gewaehlt.includes(p.id))}
+          onSchliessen={() => setZuteilen(false)}
+          onFertig={(text) => {
+            setZuteilen(false)
+            setGewaehlt([])
+            setFehler(null)
+            setMeldung(text)
+          }}
+        />
       )}
     </>
   )

@@ -494,6 +494,9 @@ p { margin: 0; text-wrap: pretty; max-width: 65ch; }
 
 /* ---------- Schüleransicht: Pakete und Aufgaben (src/schueler) ---------- */
 .paket-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-sm); }
+.paket-gruppe { display: grid; gap: var(--space-sm); }
+.paket-gruppe + .paket-gruppe { margin-top: var(--space-lg); }
+.paket-gruppe__titel { margin: 0; }
 .paket-liste__eintrag {
   grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
   min-height: var(--tipp-min);

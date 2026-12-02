@@ -8,6 +8,7 @@ import { supabase } from '../lib/supabase'
 import { ZWEIGE, type Aufgabe } from '../lib/typen'
 import { ListenFilter, useGemerkt, useKompetenzen } from './ListenFilter'
 import { Kaestchen, OrdnerKopf, useOrdner, Verschieben } from './Ordner'
+import { ZuteilenDialog } from './KlassenAufgaben'
 
 export const TYP_NAMEN: Record<Aufgabe['typ'], string> = { lueckentext: 'Lückentext', auswahl: 'Auswahl', zuordnen: 'Zuordnen', fehler: 'Fehler finden', reihenfolge: 'Reihenfolge', ueberarbeiten: 'Multiple Choice', erklaerung: 'Erklärung', diktat: 'Diktat', fallende_woerter: 'Fallende Wörter' }
 /** Formate der Übungen (ohne Erklärung) für den Filter */
@@ -97,6 +98,8 @@ export function AufgabenListe({ erklaerungen = false }: { erklaerungen?: boolean
   const { ordner, offen, setOffen, laden, ordnerVon: gueltig } = useOrdner(erklaerungen ? 'erklaerungen' : 'uebungen', setFehler)
   const [verschoben, setVerschoben] = useState<Map<string, string | null>>(new Map())
   const [gewaehlt, setGewaehlt] = useState<string[]>([])
+  const [zuteilen, setZuteilen] = useState(false)
+  const [meldung, setMeldung] = useState<string | null>(null)
   const ordnerVon = (a: ListenAufgabe) => gueltig(verschoben.has(a.id) ? verschoben.get(a.id) : a.ordner_id)
   const sucht = JSON.stringify(filter) !== JSON.stringify(LEERER_FILTER)
   const ordnerName = new Map(ordner.map((o) => [o.id, o.name]))
@@ -130,6 +133,7 @@ Sie verschwindet aus allen Paketen, und alle Ergebnisse der Schüler:innen dazu 
         </a>
       </div>
       {fehler && <p className="lk-hinweis" role="alert">{fehler}</p>}
+      {meldung && <p className="lk-erfolg" role="status">{meldung}</p>}
       {aufgaben && aufgaben.length > 0 && (
         <ListenFilter
           filter={filter}
@@ -168,7 +172,11 @@ Sie verschwindet aus allen Paketen, und alle Ergebnisse der Schüler:innen dazu 
           setVerschoben((alt) => new Map([...alt, ...gewaehlt.map((id) => [id, ziel] as const)]))
           setGewaehlt([])
         }}
-      />
+      >
+        <button type="button" className="lk-knopf" onClick={() => setZuteilen(true)}>
+          Klasse zuteilen …
+        </button>
+      </Verschieben>
       {gefiltert === undefined ? (
         <p>Lädt …</p>
       ) : aufgaben?.length === 0 ? (
@@ -225,6 +233,19 @@ Sie verschwindet aus allen Paketen, und alle Ergebnisse der Schüler:innen dazu 
           </tbody>
         </table>
         </div>
+      )}
+      {zuteilen && (
+        <ZuteilenDialog
+          pakete={[]}
+          neueUebungen={(aufgaben ?? []).filter((a) => gewaehlt.includes(a.id))}
+          onSchliessen={() => setZuteilen(false)}
+          onFertig={(text) => {
+            setZuteilen(false)
+            setGewaehlt([])
+            setFehler(null)
+            setMeldung(text)
+          }}
+        />
       )}
     </>
   )

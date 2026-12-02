@@ -2410,6 +2410,70 @@ begin
     n := n + 1;
   end;
 
+  -- ---------- 28 Einheiten und Reihenfolge je Klasse ----------
+  declare
+    v_token text; v_p1 uuid; v_p2 uuid; v_p3 uuid; v_einheit uuid; v_titel text[]; v_start jsonb;
+  begin
+    insert into public.schueler (owner, klasse_id, pseudonym) values (c_lk_a, c_kl_a, 'Ordnung-28') returning token into v_token;
+    insert into public.pakete (owner, titel) values (c_lk_a, 'R-neu') returning id into v_p1;
+    insert into public.pakete (owner, titel) values (c_lk_a, 'R-einheit') returning id into v_p2;
+    insert into public.pakete (owner, titel) values (c_lk_a, 'R-lose') returning id into v_p3;
+    insert into public.zuweisungen (owner, paket_id, klasse_id, erstellt_am) values
+      (c_lk_a, v_p2, c_kl_a, now() - interval '3 days'), (c_lk_a, v_p3, c_kl_a, now() - interval '2 days'), (c_lk_a, v_p1, c_kl_a, now() - interval '1 day');
+
+    -- 28.1 Lehrkraft A legt eine Einheit an und ordnet; Lehrkraft B kommt an nichts davon heran
+    perform set_config('request.jwt.claims', json_build_object('sub', c_lk_a, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    insert into public.einheiten (klasse_id, name) values (c_kl_a, 'Klassenarbeit') returning id into v_einheit;
+    insert into public.klassen_reihenfolge (klasse_id, paket_id, einheit_id, position) values (c_kl_a, v_p2, v_einheit, 0), (c_kl_a, v_p3, null, 0);
+    reset role;
+    perform set_config('request.jwt.claims', json_build_object('sub', c_lk_b, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    if exists (select 1 from public.einheiten where id = v_einheit) or exists (select 1 from public.klassen_reihenfolge where klasse_id = c_kl_a) then
+      raise exception 'Block 28.1: Lehrkraft B sieht Einheiten oder Reihenfolge von A';
+    end if;
+    begin
+      insert into public.einheiten (klasse_id, name) values (c_kl_a, 'fremd');
+      raise exception 'Block 28.1: Lehrkraft B legt Einheit in fremder Klasse an';
+    exception when insufficient_privilege then null;
+    end;
+    begin
+      insert into public.klassen_reihenfolge (klasse_id, paket_id) values (c_kl_b, v_p1);
+      raise exception 'Block 28.1: Lehrkraft B ordnet fremdes Paket';
+    exception when insufficient_privilege then null;
+    end;
+    reset role;
+    set local role anon;
+    begin
+      perform 1 from public.einheiten;
+      raise exception 'Block 28.1: anon kann einheiten lesen';
+    exception when insufficient_privilege then null;
+    end;
+    reset role;
+    n := n + 1;
+
+    -- 28.2 Kind sieht: neu Zugeteiltes ohne Platz zuerst, dann sortiert ohne Einheit, dann die Einheit (mit Namen)
+    v_start := public.schueler_start(v_token);
+    select array_agg(p ->> 'titel' order by i) into v_titel
+    from jsonb_array_elements(v_start -> 'pakete') with ordinality x (p, i) where p ->> 'titel' like 'R-%';
+    if v_titel <> array['R-neu', 'R-lose', 'R-einheit'] then
+      raise exception 'Block 28.2: falsche Reihenfolge %', v_titel;
+    end if;
+    if (select p -> 'einheit' ->> 'name' from jsonb_array_elements(v_start -> 'pakete') p where p ->> 'titel' = 'R-einheit') is distinct from 'Klassenarbeit'
+       or (select p -> 'einheit' from jsonb_array_elements(v_start -> 'pakete') p where p ->> 'titel' = 'R-lose') <> 'null'::jsonb then
+      raise exception 'Block 28.2: Einheit fehlt oder steht am falschen Paket';
+    end if;
+    n := n + 1;
+
+    -- 28.3 Einheit löschen: Paket bleibt zugeteilt und geordnet, nur ohne Einheit
+    delete from public.einheiten where id = v_einheit;
+    if not exists (select 1 from public.klassen_reihenfolge where paket_id = v_p2 and einheit_id is null)
+       or not exists (select 1 from public.zuweisungen where paket_id = v_p2 and entfernt_am is null) then
+      raise exception 'Block 28.3: Löschen der Einheit nimmt das Paket mit';
+    end if;
+    n := n + 1;
+  end;
+
   raise exception 'ALLE TESTS BESTANDEN (%)', n;
 end
 $test$;
