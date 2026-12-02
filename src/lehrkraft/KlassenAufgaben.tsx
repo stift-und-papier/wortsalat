@@ -225,20 +225,22 @@ export function KlassenAufgaben({ klasse, schueler, ansicht }: { klasse: Klasse;
             <h2>Zugeteilt an diese Klasse</h2>
             {pakete === null ? (
               <p className="lk-leise" role="status">Lädt …</p>
-            ) : zugeteilt.length === 0 ? (
-              <p>Noch keine Aufgaben. Wählen Sie unten Pakete aus und tippen Sie auf „Zuteilen“.</p>
             ) : (
               <>
+                {zugeteilt.length === 0 ? (
+                  <p>Noch keine Aufgaben. Wählen Sie unten Pakete aus und tippen Sie auf „Zuteilen“.</p>
+                ) : (
                 <p className="lk-leise">
                   In dieser Reihenfolge sehen die Kinder ihre Aufgaben. Ziehen Sie am Griff ⠿ oder nutzen Sie ↑ ↓. Laufende Hausaufgaben stehen bei den Kindern
                   immer ganz oben.
                 </p>
-                {einheiten.length > 0 && <h3>Ohne Einheit</h3>}
-                {gruppeZeigen(null)}
+                )}
+                {einheiten.length > 0 && zugeteilt.length > 0 && <h3>Ohne Einheit</h3>}
+                {zugeteilt.length > 0 && gruppeZeigen(null)}
                 {einheiten.map((e, i) => (
                   <div key={e.id} className="lk-einheit">
                     <div className="lk-einheit__kopf">
-                      <h3>{e.name}</h3>
+                      <EinheitName name={e.name} umbenennen={(name) => void speichern(supabase.from('einheiten').update({ name }).eq('id', e.id))} />
                       <div className="lk-knopfreihe">
                         <button type="button" className="lk-knopf" disabled={i === 0} onClick={() => einheitenOrdnen(arrayMove(einheiten, i, i - 1))} aria-label={`Einheit ${e.name} nach oben`}>
                           ↑
@@ -251,16 +253,6 @@ export function KlassenAufgaben({ klasse, schueler, ansicht }: { klasse: Klasse;
                             ⋯ Mehr
                           </summary>
                           <div className="lk-mehr__liste">
-                            <button
-                              type="button"
-                              className="lk-knopf"
-                              onClick={() => {
-                                const name = window.prompt('Neuer Name der Einheit:', e.name)?.trim()
-                                if (name && name !== e.name) void speichern(supabase.from('einheiten').update({ name: name.slice(0, 60) }).eq('id', e.id))
-                              }}
-                            >
-                              Umbenennen
-                            </button>
                             <button type="button" className="lk-knopf" disabled={gruppe(e.id).length === 0} onClick={() => void einheitHerausnehmen(e)}>
                               Alle herausnehmen
                             </button>
@@ -361,6 +353,50 @@ export function KlassenAufgaben({ klasse, schueler, ansicht }: { klasse: Klasse;
         />
       )}
     </>
+  )
+}
+
+/** Name einer Einheit; ✎ macht ihn zum Textfeld (Enter oder „Speichern“ übernimmt, Esc bricht ab) */
+function EinheitName({ name, umbenennen }: { name: string; umbenennen: (name: string) => void }) {
+  const [text, setText] = useState<string | null>(null)
+  if (text === null)
+    return (
+      <span className="lk-zeile">
+        <h3>{name}</h3>
+        <button type="button" className="lk-knopf" onClick={() => setText(name)} aria-label={`Einheit ${name} umbenennen`} title="Umbenennen">
+          ✎
+        </button>
+      </span>
+    )
+  const fertig = () => {
+    const neu = text.trim().slice(0, 60)
+    if (neu && neu !== name) umbenennen(neu)
+    setText(null)
+  }
+  return (
+    <form
+      className="lk-zeile"
+      onSubmit={(e) => {
+        e.preventDefault()
+        fertig()
+      }}
+    >
+      <input
+        className="lk-feld"
+        aria-label="Name der Einheit"
+        value={text}
+        maxLength={60}
+        autoFocus
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => e.key === 'Escape' && setText(null)}
+      />
+      <button type="submit" className="lk-knopf lk-knopf--haupt" disabled={!text.trim()}>
+        Speichern
+      </button>
+      <button type="button" className="lk-knopf" onClick={() => setText(null)}>
+        Abbrechen
+      </button>
+    </form>
   )
 }
 
@@ -496,6 +532,10 @@ export function ZuteilenDialog(props: {
   const [laeuft, setLaeuft] = useState(false)
   const neu = props.neueUebungen
   const [paketName, setPaketName] = useState(neu?.length === 1 ? neu[0].titel : '')
+  // Einheit der gewählten Klasse: '' = ohne (bereits Einsortiertes bleibt, wo es ist), 'neu' = neue Einheit mit Namen
+  const [einheiten, setEinheiten] = useState<Pick<Einheit, 'id' | 'name'>[]>([])
+  const [einheitWahl, setEinheitWahl] = useState('')
+  const [einheitName, setEinheitName] = useState('')
   const { onSchliessen } = props
 
   useEffect(() => {
@@ -513,7 +553,16 @@ export function ZuteilenDialog(props: {
 
   useEffect(() => {
     setKinder(null)
+    setEinheiten([])
+    setEinheitWahl('')
     if (!klasseId) return
+    void supabase
+      .from('einheiten')
+      .select('id, name')
+      .eq('klasse_id', klasseId)
+      .order('position')
+      .order('erstellt_am')
+      .then(({ data, error }) => (error ? setFehler(fehlerText(error)) : setEinheiten(data)))
     void supabase
       .from('schueler')
       .select('id, pseudonym')
@@ -555,10 +604,32 @@ export function ZuteilenDialog(props: {
     if (neu && !neueId) return setLaeuft(false)
     const ids = neueId ? [neueId] : props.pakete.map((p) => p.id)
     const { error } = await supabase.rpc('zuteilen', { p_pakete: ids, p_klasse: klasseId, p_schueler: alle ? null : [...wahl] })
+    if (error) return (setLaeuft(false), setFehler(fehlerText(error)))
+    const einheit = await inEinheitLegen(ids)
     setLaeuft(false)
-    if (error) return setFehler(fehlerText(error))
+    if (einheit === null) return
     const was = neu ? `Das neue Paket „${paketName.trim()}“` : props.pakete.length === 1 ? `„${props.pakete[0].titel}“` : `${props.pakete.length} Pakete`
-    props.onFertig(alle ? `${was} an die ganze Klasse ${klassenName} zugeteilt.` : `${was} an ${namen([...wahl], kinder)} (Klasse ${klassenName}) zugeteilt.`)
+    const wo = einheit ? ` In der Einheit „${einheit}“.` : ''
+    props.onFertig((alle ? `${was} an die ganze Klasse ${klassenName} zugeteilt.` : `${was} an ${namen([...wahl], kinder)} (Klasse ${klassenName}) zugeteilt.`) + wo)
+  }
+
+  /** Zugeteilte Pakete ans Ende der gewählten Einheit legen. Ergebnis: Name der Einheit, '' = ohne, null = Fehler */
+  async function inEinheitLegen(ids: string[]): Promise<string | null> {
+    if (!einheitWahl) return ''
+    let id = einheitWahl
+    let name = einheiten.find((e) => e.id === id)?.name ?? ''
+    if (einheitWahl === 'neu') {
+      name = einheitName.trim().slice(0, 60)
+      const e = await supabase.from('einheiten').insert({ klasse_id: klasseId, name, position: einheiten.length }).select('id').single()
+      if (e.error) return (setFehler(fehlerText(e.error)), null)
+      id = e.data.id
+    }
+    const schon = await supabase.from('klassen_reihenfolge').select('paket_id', { count: 'exact', head: true }).eq('klasse_id', klasseId).eq('einheit_id', id)
+    if (schon.error) return (setFehler(fehlerText(schon.error)), null)
+    const start = schon.count ?? 0
+    const r = await supabase.from('klassen_reihenfolge').upsert(ids.map((paket_id, i) => ({ klasse_id: klasseId, paket_id, einheit_id: id, position: start + i })))
+    if (r.error) return (setFehler(fehlerText(r.error)), null)
+    return name
   }
 
   return (
@@ -586,6 +657,24 @@ export function ZuteilenDialog(props: {
             ))}
           </select>
         </label>
+        <label>
+          Einheit
+          <select className="lk-feld" value={einheitWahl} onChange={(e) => setEinheitWahl(e.target.value)}>
+            <option value="">ohne Einheit</option>
+            {einheiten.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.name}
+              </option>
+            ))}
+            <option value="neu">+ neue Einheit …</option>
+          </select>
+        </label>
+        {einheitWahl === 'neu' && (
+          <label>
+            Name der neuen Einheit (sehen auch die Schüler:innen)
+            <input className="lk-feld" value={einheitName} onChange={(e) => setEinheitName(e.target.value)} maxLength={60} placeholder="z. B. Vorbereitung Klassenarbeit" required />
+          </label>
+        )}
         {kinder === null ? (
           <p className="lk-leise" role="status">Lädt …</p>
         ) : kinder.length === 0 ? (
@@ -626,7 +715,7 @@ export function ZuteilenDialog(props: {
           <button type="button" className="lk-knopf" onClick={onSchliessen}>
             Abbrechen
           </button>
-          <button type="button" className="lk-knopf lk-knopf--haupt" disabled={laeuft || !kinder || (kinder.length > 0 && wahl.size === 0) || (!!neu && !paketName.trim())} onClick={() => void zuteilen()}>
+          <button type="button" className="lk-knopf lk-knopf--haupt" disabled={laeuft || !kinder || (kinder.length > 0 && wahl.size === 0) || (!!neu && !paketName.trim()) || (einheitWahl === 'neu' && !einheitName.trim())} onClick={() => void zuteilen()}>
             Zuteilen
           </button>
         </div>
